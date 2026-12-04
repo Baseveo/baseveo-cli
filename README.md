@@ -1,13 +1,13 @@
-# baseforge-cli
+# baseveo-cli
 
-CLI développeur de Baseforge : initialiser un projet, lancer la pile en local, appliquer les migrations, générer les types.
+CLI développeur de Baseveo : initialiser un projet, lancer la pile en local, appliquer les migrations, générer les types.
 
-Fait partie de Baseforge, une plateforme backend-as-a-service open source. Vue d'ensemble : `baseforge-docs/architecture.md`.
+Fait partie de Baseveo, une plateforme backend-as-a-service open source. Vue d'ensemble : `baseveo-docs/architecture.md`.
 
 ## Lancer
 
 ```bash
-make build && ./bin/baseforge help
+make build && ./bin/baseveo help
 ```
 
 ## Vérifier

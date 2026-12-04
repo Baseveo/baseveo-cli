@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/marcforlacroix/baseforge-cli/internal/command"
+	"github.com/baseveo/baseveo-cli/internal/command"
 )
 
 func TestRunPrintsExpectedOutput(t *testing.T) {
@@ -16,9 +16,9 @@ func TestRunPrintsExpectedOutput(t *testing.T) {
 		arguments      []string
 		expectedPrefix string
 	}{
-		{name: "no command shows usage", arguments: nil, expectedPrefix: "Usage: baseforge"},
-		{name: "help shows usage", arguments: []string{"help"}, expectedPrefix: "Usage: baseforge"},
-		{name: "version shows the version", arguments: []string{"version"}, expectedPrefix: "baseforge 1.2.3"},
+		{name: "no command shows usage", arguments: nil, expectedPrefix: "Usage: baseveo"},
+		{name: "help shows usage", arguments: []string{"help"}, expectedPrefix: "Usage: baseveo"},
+		{name: "version shows the version", arguments: []string{"version"}, expectedPrefix: "baseveo 1.2.3"},
 	}
 
 	for _, test := range tests {

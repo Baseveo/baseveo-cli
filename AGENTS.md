@@ -1,6 +1,6 @@
-# baseforge-cli
+# baseveo-cli
 
-CLI Go de Baseforge (`baseforge`).
+CLI Go de Baseveo (`baseveo`).
 
 ## Commandes
 
@@ -8,6 +8,6 @@ CLI Go de Baseforge (`baseforge`).
 
 ## Conventions
 
-- `cmd/baseforge/main.go` ne fait que câbler ; chaque sous-commande vit dans `internal/<domaine>/`.
+- `cmd/baseveo/main.go` ne fait que câbler ; chaque sous-commande vit dans `internal/<domaine>/`.
 - La version est injectée à la release : `-ldflags "-X main.version=..."`.
-- Imports groupés stdlib, externes, puis `github.com/marcforlacroix`. Tests table-driven avec testify.
+- Imports groupés stdlib, externes, puis `github.com/baseveo`. Tests table-driven avec testify.

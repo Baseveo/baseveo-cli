@@ -1,7 +1,7 @@
 .PHONY: build test lint check
 
 build:
-	go build -o bin/baseforge ./cmd/baseforge
+	go build -o bin/baseveo ./cmd/baseveo
 
 test:
 	go test -race ./...

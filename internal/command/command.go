@@ -1,4 +1,4 @@
-// Package command dispatches the baseforge CLI subcommands.
+// Package command dispatches the baseveo CLI subcommands.
 package command
 
 import (
@@ -10,7 +10,7 @@ import (
 // ErrUnknownCommand is returned when the first argument names no known subcommand.
 var ErrUnknownCommand = errors.New("unknown command")
 
-const usage = `Usage: baseforge <command>
+const usage = `Usage: baseveo <command>
 
 Commands:
   version   Print the CLI version
@@ -27,9 +27,9 @@ func Run(arguments []string, output io.Writer, version string) error {
 	case "help", "-h", "--help":
 		return write(output, usage)
 	case "version", "--version":
-		return write(output, "baseforge "+version+"\n")
+		return write(output, "baseveo "+version+"\n")
 	default:
-		return fmt.Errorf("%w %q, run \"baseforge help\"", ErrUnknownCommand, arguments[0])
+		return fmt.Errorf("%w %q, run \"baseveo help\"", ErrUnknownCommand, arguments[0])
 	}
 }
 

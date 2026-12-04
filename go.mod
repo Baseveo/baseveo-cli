@@ -1,4 +1,4 @@
-module github.com/marcforlacroix/baseforge-cli
+module github.com/baseveo/baseveo-cli
 
 go 1.26
 
