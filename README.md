@@ -53,9 +53,15 @@ const { data } = await baseveo.from('todos', todosRow).select(); // data : Todos
 
 Les entiers et `numeric` deviennent des nombres, `bool` des booléens, `json` et `jsonb` du JSON, les enums des `z.enum`, et tout le reste (dates, UUID, texte) des chaînes. Les colonnes des vues sont toujours nullables : Postgres ne garde pas leur `NOT NULL`.
 
+## Installer
+
+Binaires pour macOS, Linux et Windows (amd64, arm64) dans les releases GitHub de `baseveo-cli`, avec leurs sommes SHA-256 dans `SHA256SUMS`.
+
 ## Images des services
 
-`start` utilise les images publiées `ghcr.io/baseveo/baseveo-<service>`, à la version du CLI (`latest` pour un CLI de développement). Elles ne sont pas encore publiées : en attendant, `--source` construit les images depuis un dossier qui contient les repos `baseveo-gateway`, `baseveo-auth`, `baseveo-rest`, `baseveo-realtime`, `baseveo-storage` et `baseveo-meta` :
+`start` utilise les images `ghcr.io/baseveo/baseveo-<service>`, à la version du CLI (`latest` pour un CLI de développement). Tant que les repos sont privés, les images le sont aussi : `docker login ghcr.io` avec un jeton GitHub qui a `read:packages`.
+
+Pour lancer les services d'un dossier de sources au lieu des images publiées, `--source` les construit depuis un dossier qui contient les repos `baseveo-gateway`, `baseveo-auth`, `baseveo-rest`, `baseveo-realtime`, `baseveo-storage` et `baseveo-meta` :
 
 ```bash
 baseveo start --source ~/code/baseveo

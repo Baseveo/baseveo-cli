@@ -1,0 +1,39 @@
+# Runs when a version tag (v1.2.3, v1.2.3-rc.1) is pushed: builds the CLI for every platform
+# and publishes a GitHub release with the binaries and their checksums.
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  binaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: make test
+      # The tag comes through env, never pasted into a script, so it cannot inject commands.
+      - run: make release VERSION="$VERSION"
+        env:
+          VERSION: ${{ github.ref_name }}
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          prerelease=
+          case "$VERSION" in *-*) prerelease=--prerelease ;; esac
+          gh release create "$VERSION" dist/"$VERSION"/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes $prerelease

@@ -7,6 +7,8 @@ CLI Go de Baseveo (`baseveo`). Commandes et usage dans `README.md`.
 - `make test` : tests unitaires (`go test -race ./...`), sans Docker, base, disque ni réseau
 - `make test-integration` : fichiers dans des dossiers temporaires, catalogue et migrations sur un Postgres jetable (`BASEVEO_CLI_TEST_DATABASE_URL`, en superutilisateur)
 - `make lint`, `make check` (lint, tests unitaires, compilation)
+- `make release VERSION=vX.Y.Z` : binaires de toutes les plateformes dans `dist/vX.Y.Z/`, avec `SHA256SUMS`
+- Release (`.github/workflows/release.yml`, à chaque tag `v*.*.*`) : tests, binaires, release GitHub ; voir `baseveo-docs/releasing.md`
 - CI (`.github/workflows/check.yml`, à chaque push sur `main` et pull request) : lint, `make test build`, puis `make test-integration` sur un Postgres 18 jetable
 
 ## Structure
