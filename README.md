@@ -53,6 +53,16 @@ const { data } = await baseveo.from('todos', todosRow).select(); // data : Todos
 
 Les entiers et `numeric` deviennent des nombres, `bool` des booléens, `json` et `jsonb` du JSON, les enums des `z.enum`, et tout le reste (dates, UUID, texte) des chaînes. Les colonnes des vues sont toujours nullables : Postgres ne garde pas leur `NOT NULL`.
 
+Chaque fonction appelable par `/rest/v1/rpc` donne une définition `{ name, arguments, returns }` pour `baseveo.rpc` :
+
+```ts
+import { addTodoFunction } from './database';
+
+const { data } = await baseveo.rpc(addTodoFunction, { title: 'lait' }); // data : TodosRow
+```
+
+Les arguments avec une valeur par défaut sont facultatifs. Le résultat est un tableau pour une fonction `SETOF` ou `TABLE`, `null` pour `void`, le schéma de la table pour un type ligne, un objet pour des paramètres `OUT`, et une valeur nullable sinon ; un `record` sans colonnes déclarées ou un type composite autre qu'une table donne `z.unknown()`. Les versions d'une fonction surchargée partagent une définition, avec des unions. Les fonctions que rest ne peut pas appeler (variadiques, arguments sans nom, procédures) sont ignorées.
+
 ## Installer
 
 Binaires pour macOS, Linux et Windows (amd64, arm64) dans les releases GitHub de `baseveo-cli`, avec leurs sommes SHA-256 dans `SHA256SUMS`.

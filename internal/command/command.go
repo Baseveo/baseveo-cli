@@ -395,7 +395,7 @@ func (cli *cli) typesCommand() *cobra.Command {
 	var output string
 	command := &cobra.Command{
 		Use:   "types",
-		Short: "Write zod schemas of the exposed tables and views, for the TypeScript SDK",
+		Short: "Write zod schemas of the exposed tables, views and functions, for the TypeScript SDK",
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			config, secrets, _, err := cli.load()
@@ -411,7 +411,11 @@ func (cli *cli) typesCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rendered, err := typegen.Render(config.Database.Schema, relations)
+			functions, err := typegen.ReadFunctions(command.Context(), pool, config.Database.Schema)
+			if err != nil {
+				return err
+			}
+			rendered, err := typegen.Render(config.Database.Schema, relations, functions)
 			if err != nil {
 				return err
 			}

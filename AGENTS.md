@@ -18,7 +18,7 @@ CLI Go de Baseveo (`baseveo`). Commandes et usage dans `README.md`.
 - `internal/project` : `baseveo/config.yaml`, `baseveo/.env`, fichiers créés par `init`. Partie pure testée en unitaire, lecture et écriture des fichiers dans `files.go`.
 - `internal/stack` : modèle Compose embarqué (`compose.yaml.tmpl`), interface `Docker`, `ExecDocker` qui lance la vraie commande.
 - `internal/migration` : noms des migrations, migrations en attente, application avec `baseveo-go/migrate` (schéma `baseveo_migrations`).
-- `internal/typegen` : lecture du catalogue et rendu des schémas zod.
+- `internal/typegen` : lecture du catalogue et rendu des schémas zod, tables et vues (`typegen.go`) et fonctions appelables (`functions.go`, mêmes exclusions que `baseveo-rest`).
 
 ## Règles à ne pas casser
 
