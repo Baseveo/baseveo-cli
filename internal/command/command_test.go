@@ -2,7 +2,10 @@ package command_test
 
 import (
 	"bytes"
+	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -10,34 +13,44 @@ import (
 	"github.com/baseveo/baseveo-cli/internal/command"
 )
 
-func TestRunPrintsExpectedOutput(t *testing.T) {
-	tests := []struct {
-		name           string
-		arguments      []string
-		expectedPrefix string
-	}{
-		{name: "no command shows usage", arguments: nil, expectedPrefix: "Usage: baseveo"},
-		{name: "help shows usage", arguments: []string{"help"}, expectedPrefix: "Usage: baseveo"},
-		{name: "version shows the version", arguments: []string{"version"}, expectedPrefix: "baseveo 1.2.3"},
-	}
+func run(arguments ...string) (string, error) {
+	var output bytes.Buffer
+	err := command.Run(context.Background(), command.Environment{
+		Version:          "1.2.3",
+		Stdin:            strings.NewReader(""),
+		Stdout:           &output,
+		Stderr:           &output,
+		Now:              func() time.Time { return time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC) },
+		Random:           bytes.NewReader(nil),
+		WorkingDirectory: "/nonexistent",
+	}, arguments)
+	return output.String(), err
+}
 
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			var output bytes.Buffer
+func TestVersionPrintsTheCLIVersion(t *testing.T) {
+	output, err := run("--version")
 
-			err := command.Run(test.arguments, &output, "1.2.3")
+	require.NoError(t, err)
+	assert.Contains(t, output, "1.2.3")
+}
 
-			require.NoError(t, err)
-			assert.True(t, bytes.HasPrefix(output.Bytes(), []byte(test.expectedPrefix)), output.String())
-		})
+func TestHelpListsTheCommands(t *testing.T) {
+	output, err := run("--help")
+
+	require.NoError(t, err)
+	for _, name := range []string{"init", "start", "stop", "status", "migration", "db", "gen"} {
+		assert.Contains(t, output, name)
 	}
 }
 
-func TestRunRejectsUnknownCommand(t *testing.T) {
-	var output bytes.Buffer
+func TestAnUnknownCommandIsAnError(t *testing.T) {
+	_, err := run("deploy")
 
-	err := command.Run([]string{"deploy"}, &output, "1.2.3")
+	assert.ErrorContains(t, err, `unknown command "deploy"`)
+}
 
-	require.ErrorIs(t, err, command.ErrUnknownCommand)
-	assert.Empty(t, output.String())
+func TestMigrationNewNeedsAName(t *testing.T) {
+	_, err := run("migration", "new")
+
+	assert.ErrorContains(t, err, "accepts 1 arg")
 }

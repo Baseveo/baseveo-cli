@@ -1,17 +1,84 @@
 # baseveo-cli
 
-CLI développeur de Baseveo : initialiser un projet, lancer la pile en local, appliquer les migrations, générer les types.
+CLI développeur de Baseveo (`baseveo`) : initialiser un projet, lancer sa pile en local, écrire et appliquer ses migrations, générer les schémas zod de ses tables pour le SDK.
 
 Fait partie de Baseveo, une plateforme backend-as-a-service open source. Vue d'ensemble : `baseveo-docs/architecture.md`.
 
-## Lancer
+## Démarrer un projet
+
+Prérequis : Docker avec le plugin compose.
 
 ```bash
-make build && ./bin/baseveo help
+cd mon-app
+baseveo init      # crée baseveo/ : config.yaml, .env (secrets générés), migrations/
+baseveo start     # lance la pile du projet et affiche son URL et ses clés
 ```
 
-## Vérifier
+`init` écrit :
+
+- `baseveo/config.yaml`, à committer : identifiant du projet, ports locaux (API 54400, Postgres 54401) et schéma exposé (`public`) ;
+- `baseveo/.env`, en `0600` et ignoré par git : mot de passe Postgres, secret JWT, clés `anon` et `service_role`, tirés au hasard pour ce projet ;
+- `baseveo/.gitignore` et `baseveo/migrations/`.
+
+Chaque projet a sa propre pile Docker (`baseveo-<project_id>`) : plusieurs projets tournent côte à côte s'ils ont des ports différents. Seuls le gateway et Postgres sont publiés, sur `127.0.0.1` seulement. En local, le gateway accepte toutes les origines CORS : chaque appel doit quand même porter la clé du projet.
+
+## Commandes
+
+| Commande | Rôle |
+| --- | --- |
+| `baseveo init [--project-id id]` | Crée `baseveo/` ; l'identifiant vient du nom du dossier par défaut |
+| `baseveo start [--source dossier]` | Lance la pile et attend qu'elle tourne |
+| `baseveo stop` | Arrête la pile en gardant ses données |
+| `baseveo status` | État des conteneurs, URL et clés |
+| `baseveo migration new <nom>` | Crée `baseveo/migrations/<date UTC>_<nom>.sql` |
+| `baseveo db push` | Applique les migrations en attente, toutes dans une transaction |
+| `baseveo db reset [--yes] [--source dossier]` | Supprime lignes, utilisateurs et fichiers, relance la pile et applique toutes les migrations |
+| `baseveo gen types [-o fichier]` | Écrit un schéma zod et un type par table et vue du schéma exposé |
+
+`--workdir dossier` choisit la racine du projet, le dossier courant par défaut.
+
+Les migrations appliquées sont notées dans `baseveo_migrations.schema_migrations`, à part de celles des services. Une migration déjà appliquée ne doit plus être modifiée : en écrire une nouvelle.
+
+## Types pour le SDK
+
+```bash
+baseveo gen types -o src/database.ts
+```
+
+```ts
+import { todosRow } from './database';
+
+const { data } = await baseveo.from('todos', todosRow).select(); // data : TodosRow[]
+```
+
+Les entiers et `numeric` deviennent des nombres, `bool` des booléens, `json` et `jsonb` du JSON, les enums des `z.enum`, et tout le reste (dates, UUID, texte) des chaînes. Les colonnes des vues sont toujours nullables : Postgres ne garde pas leur `NOT NULL`.
+
+## Images des services
+
+`start` utilise les images publiées `ghcr.io/baseveo/baseveo-<service>`, à la version du CLI (`latest` pour un CLI de développement). Elles ne sont pas encore publiées : en attendant, `--source` construit les images depuis un dossier qui contient les repos `baseveo-gateway`, `baseveo-auth`, `baseveo-rest`, `baseveo-realtime` et `baseveo-storage` :
+
+```bash
+baseveo start --source ~/code/baseveo
+```
+
+## Projets cloud
+
+L'offre cloud n'existe pas encore. `db push` et `gen types` ciblent la pile locale ; `baseveo login` et `baseveo link` ajouteront un projet cloud comme autre cible, sans changer les autres commandes (décision 0008).
+
+## Développer le CLI
 
 ```bash
 make check
 ```
+
+Tests d'intégration (fichiers dans des dossiers temporaires, catalogue et migrations sur un Postgres jetable) :
+
+```bash
+docker run -d --rm --name baseveo-cli-test-db -e POSTGRES_PASSWORD=test -p 127.0.0.1:55472:5432 postgres:18
+BASEVEO_CLI_TEST_DATABASE_URL='postgres://postgres:test@127.0.0.1:55472/postgres?sslmode=disable' make test-integration
+docker stop baseveo-cli-test-db
+```
+
+## Licence
+
+Apache-2.0, voir `LICENSE`. Contributions signées avec `git commit -s` (DCO), voir `baseveo-docs/CONTRIBUTING.md`.

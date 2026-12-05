@@ -1,41 +1,427 @@
-// Package command dispatches the baseveo CLI subcommands.
+// Package command wires the baseveo CLI subcommands to the packages that do the work.
 package command
 
 import (
+	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/spf13/cobra"
+
+	"github.com/baseveo/baseveo-cli/internal/migration"
+	"github.com/baseveo/baseveo-cli/internal/project"
+	"github.com/baseveo/baseveo-cli/internal/stack"
+	"github.com/baseveo/baseveo-cli/internal/typegen"
 )
 
-// ErrUnknownCommand is returned when the first argument names no known subcommand.
-var ErrUnknownCommand = errors.New("unknown command")
+// ErrCancelled reports a destructive command the user did not confirm.
+var ErrCancelled = errors.New("cancelled")
 
-const usage = `Usage: baseveo <command>
+// Environment is what the commands reach outside the process, replaced in tests.
+type Environment struct {
+	Version string
+	Stdin   io.Reader
+	Stdout  io.Writer
+	Stderr  io.Writer
+	Docker  stack.Docker
+	Now     func() time.Time
+	// Random is crypto/rand.Reader in production.
+	Random io.Reader
+	// WorkingDirectory is the default project root.
+	WorkingDirectory string
+}
 
-Commands:
-  version   Print the CLI version
-  help      Show this message
-`
-
-// Run executes the subcommand named by the first argument and writes its output to output.
-func Run(arguments []string, output io.Writer, version string) error {
-	if len(arguments) == 0 {
-		return write(output, usage)
+// NewRoot builds the command tree.
+func NewRoot(environment Environment) *cobra.Command {
+	cli := &cli{environment: environment}
+	root := &cobra.Command{
+		Use:           "baseveo",
+		Short:         "Develop Baseveo projects: local stack, migrations and types",
+		Version:       environment.Version,
+		SilenceUsage:  true,
+		SilenceErrors: true,
 	}
+	root.SetIn(environment.Stdin)
+	root.SetOut(environment.Stdout)
+	root.SetErr(environment.Stderr)
+	root.PersistentFlags().StringVar(&cli.root, "workdir", environment.WorkingDirectory, "project root, holding the baseveo folder")
 
-	switch arguments[0] {
-	case "help", "-h", "--help":
-		return write(output, usage)
-	case "version", "--version":
-		return write(output, "baseveo "+version+"\n")
-	default:
-		return fmt.Errorf("%w %q, run \"baseveo help\"", ErrUnknownCommand, arguments[0])
+	root.AddCommand(cli.initCommand(), cli.startCommand(), cli.stopCommand(), cli.statusCommand())
+
+	migrationCommand := &cobra.Command{Use: "migration", Short: "Write the project's SQL migrations"}
+	migrationCommand.AddCommand(cli.migrationNewCommand())
+
+	databaseCommand := &cobra.Command{Use: "db", Short: "Apply migrations to the local database"}
+	databaseCommand.AddCommand(cli.pushCommand(), cli.resetCommand())
+
+	generateCommand := &cobra.Command{Use: "gen", Short: "Generate code from the database schema"}
+	generateCommand.AddCommand(cli.typesCommand())
+
+	root.AddCommand(migrationCommand, databaseCommand, generateCommand)
+	return root
+}
+
+// Run executes the CLI with arguments.
+func Run(ctx context.Context, environment Environment, arguments []string) error {
+	root := NewRoot(environment)
+	root.SetArgs(arguments)
+	return root.ExecuteContext(ctx)
+}
+
+type cli struct {
+	environment Environment
+	root        string
+}
+
+func (cli *cli) printf(format string, values ...any) {
+	if _, err := fmt.Fprintf(cli.environment.Stdout, format, values...); err != nil {
+		// The terminal went away: nothing better to do than carry on.
+		return
 	}
 }
 
-func write(output io.Writer, text string) error {
-	if _, err := io.WriteString(output, text); err != nil {
-		return fmt.Errorf("write output: %w", err)
+func (cli *cli) initCommand() *cobra.Command {
+	var projectID string
+	command := &cobra.Command{
+		Use:   "init",
+		Short: "Create the baseveo folder: settings, local secrets and migrations",
+		Args:  cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			if projectID == "" {
+				absolute, err := filepath.Abs(cli.root)
+				if err != nil {
+					return fmt.Errorf("find the project folder: %w", err)
+				}
+				projectID = project.IDFrom(filepath.Base(absolute))
+			}
+			config := project.NewConfig(projectID)
+			if err := config.Validate(); err != nil {
+				return err
+			}
+			secrets, err := project.NewSecrets(cli.environment.Random)
+			if err != nil {
+				return err
+			}
+			files, err := project.Scaffold(config, secrets)
+			if err != nil {
+				return err
+			}
+			if err := project.Write(cli.root, files); err != nil {
+				return err
+			}
+			cli.printf("Created baseveo/ for project %s. Next: baseveo start\n", projectID)
+			return nil
+		},
+	}
+	command.Flags().StringVar(&projectID, "project-id", "", "project ID, from the folder name by default")
+	return command
+}
+
+func (cli *cli) load() (project.Config, project.Secrets, *stack.Stack, error) {
+	config, secrets, err := project.Load(cli.root)
+	if err != nil {
+		return project.Config{}, project.Secrets{}, nil, err
+	}
+	return config, secrets, stack.New(cli.root, config, cli.environment.Docker), nil
+}
+
+// neverStarted reports a stack without its Compose file: start has not run yet, so nothing is
+// running and there is nothing to stop.
+func neverStarted(local *stack.Stack) (bool, error) {
+	_, err := os.Stat(local.ComposePath())
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check the compose file: %w", err)
+	}
+	return false, nil
+}
+
+// startStack writes the Compose file and starts the stack.
+func (cli *cli) startStack(ctx context.Context, config project.Config, local *stack.Stack, source string) error {
+	images := stack.Images{Tag: stack.TagFor(cli.environment.Version)}
+	if source != "" {
+		absolute, err := filepath.Abs(source)
+		if err != nil {
+			return fmt.Errorf("find the source folder: %w", err)
+		}
+		images.SourceFolder = absolute
+	}
+	composeFile, err := stack.ComposeFile(config, images)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(local.ComposePath()), 0o700); err != nil {
+		return fmt.Errorf("create %s: %w", project.TemporaryFolder, err)
+	}
+	if err := os.WriteFile(local.ComposePath(), composeFile, 0o600); err != nil {
+		return fmt.Errorf("write compose file: %w", err)
+	}
+	return local.Up(ctx, source != "")
+}
+
+func (cli *cli) startCommand() *cobra.Command {
+	var source string
+	command := &cobra.Command{
+		Use:   "start",
+		Short: "Start the project's local stack and print its URLs and keys",
+		Args:  cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error {
+			config, secrets, local, err := cli.load()
+			if err != nil {
+				return err
+			}
+			if err := cli.startStack(command.Context(), config, local, source); err != nil {
+				return err
+			}
+			cli.printf("\nBaseveo is running for project %s.\n\n", config.ProjectID)
+			cli.printConnection(config, secrets)
+			return nil
+		},
+	}
+	command.Flags().StringVar(&source, "source", "", "folder holding the baseveo-<service> repositories, to build the images instead of pulling them")
+	return command
+}
+
+func (cli *cli) printConnection(config project.Config, secrets project.Secrets) {
+	writer := tabwriter.NewWriter(cli.environment.Stdout, 0, 0, 2, ' ', 0)
+	rows := [][2]string{
+		{"API URL", project.LocalAPIURL(config)},
+		{"Database URL", project.LocalDatabaseURL(config, secrets)},
+		{"anon key", secrets.AnonKey},
+		{"service_role key", secrets.ServiceRoleKey + "  (servers only: it bypasses row level security)"},
+	}
+	for _, row := range rows {
+		if _, err := fmt.Fprintf(writer, "  %s:\t%s\n", row[0], row[1]); err != nil {
+			return
+		}
+	}
+	if err := writer.Flush(); err != nil {
+		return
+	}
+}
+
+func (cli *cli) stopCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "stop",
+		Short: "Stop the local stack, keeping its data",
+		Args:  cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error {
+			_, _, local, err := cli.load()
+			if err != nil {
+				return err
+			}
+			if never, err := neverStarted(local); err != nil || never {
+				return err
+			}
+			return local.Down(command.Context(), false)
+		},
+	}
+}
+
+func (cli *cli) statusCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "status",
+		Short: "Show the state of the local stack",
+		Args:  cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error {
+			config, secrets, local, err := cli.load()
+			if err != nil {
+				return err
+			}
+			never, err := neverStarted(local)
+			if err != nil {
+				return err
+			}
+			var states []stack.ServiceState
+			if !never {
+				states, err = local.Status(command.Context())
+				if err != nil {
+					return err
+				}
+			}
+			if len(states) == 0 {
+				cli.printf("The stack of project %s is stopped. Run baseveo start.\n", config.ProjectID)
+				return nil
+			}
+			writer := tabwriter.NewWriter(cli.environment.Stdout, 0, 0, 2, ' ', 0)
+			for _, state := range states {
+				if _, err := fmt.Fprintf(writer, "  %s\t%s\t%s\n", state.Service, state.State, state.Health); err != nil {
+					return fmt.Errorf("write status: %w", err)
+				}
+			}
+			if err := writer.Flush(); err != nil {
+				return fmt.Errorf("write status: %w", err)
+			}
+			cli.printf("\n")
+			cli.printConnection(config, secrets)
+			return nil
+		},
+	}
+}
+
+func (cli *cli) migrationNewCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "new <name>",
+		Short: "Create an empty migration, such as baseveo migration new create_todos",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, arguments []string) error {
+			if _, _, err := project.Load(cli.root); err != nil {
+				return err
+			}
+			fileName, err := migration.FileName(cli.environment.Now(), arguments[0])
+			if err != nil {
+				return err
+			}
+			path := filepath.Join(cli.root, filepath.FromSlash(project.MigrationsFolder), fileName)
+			if err := os.WriteFile(path, []byte(migration.Template), 0o644); err != nil { //nolint:gosec // migrations are committed and shared, not secret
+				return fmt.Errorf("write migration: %w", err)
+			}
+			cli.printf("Created %s/%s\n", project.MigrationsFolder, fileName)
+			return nil
+		},
+	}
+}
+
+// connect opens the local database of the project.
+func (cli *cli) connect(ctx context.Context, config project.Config, secrets project.Secrets) (*pgxpool.Pool, error) {
+	pool, err := pgxpool.New(ctx, project.LocalDatabaseURL(config, secrets))
+	if err != nil {
+		return nil, fmt.Errorf("open local database: %w", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("reach the local database (is the stack started? run baseveo start): %w", err)
+	}
+	return pool, nil
+}
+
+func (cli *cli) push(ctx context.Context, config project.Config, secrets project.Secrets) error {
+	pool, err := cli.connect(ctx, config, secrets)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	files := os.DirFS(filepath.Join(cli.root, filepath.FromSlash(project.MigrationsFolder)))
+	pending, err := migration.Pending(ctx, pool, files)
+	if err != nil {
+		return err
+	}
+	if len(pending) == 0 {
+		cli.printf("No pending migration.\n")
+		return nil
+	}
+	if err := migration.Push(ctx, pool, files); err != nil {
+		return fmt.Errorf("apply migrations, none was applied: %w", err)
+	}
+	for _, version := range pending {
+		cli.printf("Applied %s\n", version)
 	}
 	return nil
+}
+
+func (cli *cli) pushCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "push",
+		Short: "Apply the pending migrations to the local database",
+		Args:  cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error {
+			config, secrets, _, err := cli.load()
+			if err != nil {
+				return err
+			}
+			return cli.push(command.Context(), config, secrets)
+		},
+	}
+}
+
+func (cli *cli) resetCommand() *cobra.Command {
+	var (
+		confirmed bool
+		source    string
+	)
+	command := &cobra.Command{
+		Use:   "reset",
+		Short: "Delete the local data, restart the stack and apply every migration",
+		Args:  cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error {
+			config, secrets, local, err := cli.load()
+			if err != nil {
+				return err
+			}
+			if !confirmed {
+				cli.printf("This deletes every row, user and file of the local project %s. Type yes to go on: ", config.ProjectID)
+				answer, err := bufio.NewReader(cli.environment.Stdin).ReadString('\n')
+				if err != nil && !errors.Is(err, io.EOF) {
+					return fmt.Errorf("read the answer: %w", err)
+				}
+				if strings.TrimSpace(answer) != "yes" {
+					return ErrCancelled
+				}
+			}
+			if never, err := neverStarted(local); err != nil {
+				return err
+			} else if !never {
+				if err := local.Down(command.Context(), true); err != nil {
+					return err
+				}
+			}
+			if err := cli.startStack(command.Context(), config, local, source); err != nil {
+				return err
+			}
+			return cli.push(command.Context(), config, secrets)
+		},
+	}
+	command.Flags().BoolVar(&confirmed, "yes", false, "do not ask for confirmation")
+	command.Flags().StringVar(&source, "source", "", "folder holding the baseveo-<service> repositories, as for start")
+	return command
+}
+
+func (cli *cli) typesCommand() *cobra.Command {
+	var output string
+	command := &cobra.Command{
+		Use:   "types",
+		Short: "Write zod schemas of the exposed tables and views, for the TypeScript SDK",
+		Args:  cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error {
+			config, secrets, _, err := cli.load()
+			if err != nil {
+				return err
+			}
+			pool, err := cli.connect(command.Context(), config, secrets)
+			if err != nil {
+				return err
+			}
+			defer pool.Close()
+			relations, err := typegen.Read(command.Context(), pool, config.Database.Schema)
+			if err != nil {
+				return err
+			}
+			rendered, err := typegen.Render(config.Database.Schema, relations)
+			if err != nil {
+				return err
+			}
+			if output == "" {
+				cli.printf("%s", rendered)
+				return nil
+			}
+			if err := os.WriteFile(output, []byte(rendered), 0o644); err != nil { //nolint:gosec // generated code is committed and shared, not secret
+				return fmt.Errorf("write %s: %w", output, err)
+			}
+			cli.printf("Wrote %s\n", output)
+			return nil
+		},
+	}
+	command.Flags().StringVarP(&output, "output", "o", "", "file to write, standard output by default")
+	return command
 }

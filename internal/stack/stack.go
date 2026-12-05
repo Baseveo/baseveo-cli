@@ -1,0 +1,182 @@
+// Package stack runs a project's local Baseveo stack with Docker Compose.
+package stack
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"text/template"
+
+	"github.com/baseveo/baseveo-cli/internal/project"
+)
+
+// Registry holds the published service images.
+const Registry = "ghcr.io/baseveo"
+
+// Services lists the Baseveo services, each built from the repository baseveo-<service>.
+var Services = []string{"gateway", "auth", "rest", "realtime", "storage"}
+
+//go:embed compose.yaml.tmpl
+var composeTemplate string
+
+var parsedTemplate = template.Must(template.New("compose").Parse(composeTemplate))
+
+// Images says where the service images come from.
+type Images struct {
+	// Tag of the published images, such as v0.1.0; latest for a development CLI.
+	Tag string
+	// SourceFolder, when set, holds the baseveo-<service> repositories to build the images from
+	// instead of pulling them.
+	SourceFolder string
+}
+
+// TagFor gives the image tag matching a CLI version, so a CLI runs the services it was released with.
+func TagFor(version string) string {
+	if version == "" || version == "dev" {
+		return "latest"
+	}
+	return version
+}
+
+type composeValues struct {
+	ProjectID    string
+	Name         string
+	APIPort      int
+	DatabasePort int
+	Schema       string
+	images       Images
+}
+
+// Image writes the image or build line of a service, indented for the template.
+func (values composeValues) Image(service string) string {
+	if values.images.SourceFolder != "" {
+		return "    build: " + quote(filepath.Join(values.images.SourceFolder, "baseveo-"+service))
+	}
+	return fmt.Sprintf("    image: %s/baseveo-%s:%s", Registry, service, values.images.Tag)
+}
+
+// quote writes a YAML double-quoted string; JSON strings are valid YAML.
+func quote(value string) string {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		// A string always encodes.
+		panic(err)
+	}
+	return string(encoded)
+}
+
+// Name is the Compose project name of a Baseveo project: its containers and volumes start with it.
+func Name(config project.Config) string {
+	return "baseveo-" + config.ProjectID
+}
+
+// ComposeFile renders the Compose file of the project's stack.
+func ComposeFile(config project.Config, images Images) ([]byte, error) {
+	var buffer bytes.Buffer
+	err := parsedTemplate.Execute(&buffer, composeValues{
+		ProjectID:    config.ProjectID,
+		Name:         Name(config),
+		APIPort:      config.API.Port,
+		DatabasePort: config.Database.Port,
+		Schema:       config.Database.Schema,
+		images:       images,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("render compose file: %w", err)
+	}
+	return buffer.Bytes(), nil
+}
+
+// Docker runs docker commands. Output and errors of long commands go to the user's terminal;
+// Capture returns the standard output instead.
+type Docker interface {
+	Run(ctx context.Context, arguments ...string) error
+	Capture(ctx context.Context, arguments ...string) ([]byte, error)
+}
+
+// Stack is the local stack of one project.
+type Stack struct {
+	root   string
+	config project.Config
+	docker Docker
+}
+
+// New returns the stack of the project under root.
+func New(root string, config project.Config, docker Docker) *Stack {
+	return &Stack{root: root, config: config, docker: docker}
+}
+
+// ComposePath is where Start writes the Compose file, under the project's temporary folder.
+func (stack *Stack) ComposePath() string {
+	return filepath.Join(stack.root, filepath.FromSlash(project.TemporaryFolder), "docker-compose.yml")
+}
+
+func (stack *Stack) compose(arguments ...string) []string {
+	return append([]string{
+		"compose",
+		"--project-name", Name(stack.config),
+		"--file", stack.ComposePath(),
+		"--env-file", filepath.Join(stack.root, filepath.FromSlash(project.SecretsFile)),
+	}, arguments...)
+}
+
+// Up starts the stack from the Compose file at ComposePath and waits until it runs. build
+// rebuilds images from sources.
+func (stack *Stack) Up(ctx context.Context, build bool) error {
+	arguments := []string{"up", "--detach", "--wait"}
+	if build {
+		arguments = append(arguments, "--build")
+	}
+	return stack.docker.Run(ctx, stack.compose(arguments...)...)
+}
+
+// Down stops the stack. With deleteData, its database and files are deleted too.
+func (stack *Stack) Down(ctx context.Context, deleteData bool) error {
+	arguments := []string{"down"}
+	if deleteData {
+		arguments = append(arguments, "--volumes")
+	}
+	return stack.docker.Run(ctx, stack.compose(arguments...)...)
+}
+
+// ServiceState is the state of one container of the stack.
+type ServiceState struct {
+	Service string `json:"Service"`
+	State   string `json:"State"`
+	Health  string `json:"Health"`
+}
+
+// Status lists the stack's containers, empty when it is stopped.
+func (stack *Stack) Status(ctx context.Context) ([]ServiceState, error) {
+	output, err := stack.docker.Capture(ctx, stack.compose("ps", "--all", "--format", "json")...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseStatus(output)
+}
+
+// ParseStatus reads docker compose ps --format json, which writes one JSON object per line.
+func ParseStatus(output []byte) ([]ServiceState, error) {
+	var states []ServiceState
+	scanner := bufio.NewScanner(bytes.NewReader(output))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		var state ServiceState
+		if err := json.Unmarshal([]byte(line), &state); err != nil {
+			return nil, fmt.Errorf("read docker compose status: %w", err)
+		}
+		states = append(states, state)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("read docker compose status: %w", err)
+	}
+	return states, nil
+}

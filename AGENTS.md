@@ -1,13 +1,31 @@
 # baseveo-cli
 
-CLI Go de Baseveo (`baseveo`).
+CLI Go de Baseveo (`baseveo`). Commandes et usage dans `README.md`.
 
 ## Commandes
 
-- `make test`, `make lint`, `make check` (lint, tests, compilation)
+- `make test` : tests unitaires (`go test -race ./...`), sans Docker, base, disque ni réseau
+- `make test-integration` : fichiers dans des dossiers temporaires, catalogue et migrations sur un Postgres jetable (`BASEVEO_CLI_TEST_DATABASE_URL`, en superutilisateur)
+- `make lint`, `make check` (lint, tests unitaires, compilation)
+
+## Structure
+
+- `cmd/baseveo/main.go` ne fait que câbler l'environnement réel (`command.Environment`) ; la version est injectée à la release : `-ldflags "-X main.version=..."`.
+- `internal/command` : arbre cobra, une fonction par commande ; tout ce qui sort du processus passe par `Environment` (sorties, Docker, horloge, hasard).
+- `internal/project` : `baseveo/config.yaml`, `baseveo/.env`, fichiers créés par `init`. Partie pure testée en unitaire, lecture et écriture des fichiers dans `files.go`.
+- `internal/stack` : modèle Compose embarqué (`compose.yaml.tmpl`), interface `Docker`, `ExecDocker` qui lance la vraie commande.
+- `internal/migration` : noms des migrations, migrations en attente, application avec `baseveo-go/migrate` (schéma `baseveo_migrations`).
+- `internal/typegen` : lecture du catalogue et rendu des schémas zod.
+
+## Règles à ne pas casser
+
+- `baseveo/.env` est écrit en `0600` et ignoré par git ; `init` refuse d'écraser un projet existant, pour ne jamais changer les secrets d'une pile qui tourne.
+- La pile locale ne publie que le gateway et Postgres, sur `127.0.0.1` seulement.
+- `db reset` demande `yes` (ou `--yes`) avant de supprimer quoi que ce soit.
+- Aucune commande cloud tant que l'API du cloud n'existe pas : pas de simulation (décision 0008).
 
 ## Conventions
 
-- `cmd/baseveo/main.go` ne fait que câbler ; chaque sous-commande vit dans `internal/<domaine>/`.
-- La version est injectée à la release : `-ldflags "-X main.version=..."`.
-- Imports groupés stdlib, externes, puis `github.com/baseveo`. Tests table-driven avec testify.
+- Imports groupés stdlib, externes, puis `github.com/baseveo`. Tests table-driven avec testify, Arrange-Act-Assert.
+- Le modèle Compose suit `baseveo-infra/compose/docker-compose.yml` : un changement de variable d'un service se reporte dans les deux.
+- `github.com/baseveo/baseveo-go` est vendorisé dans `vendor/` : après un nouveau tag, `go get github.com/baseveo/baseveo-go@<tag> && go mod tidy && go mod vendor`.
