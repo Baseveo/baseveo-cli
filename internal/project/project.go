@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -266,4 +268,17 @@ func Scaffold(config Config, secrets Secrets) ([]File, error) {
 		{Path: Folder + "/.gitignore", Content: []byte(gitignore), Permissions: 0o644},
 		{Path: MigrationsFolder + "/.gitkeep", Content: nil, Permissions: 0o644},
 	}, nil
+}
+
+// PoolConfig is the connection setup for the project database at databaseURL. Unqualified
+// names resolve in schema: the default search_path starts with "$user", and the stack's user
+// is named baseveo like the services' internal schema, so a migration's CREATE TABLE todos
+// would otherwise land in baseveo.todos, out of the API's reach.
+func PoolConfig(databaseURL, schema string) (*pgxpool.Config, error) {
+	poolConfig, err := pgxpool.ParseConfig(databaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("parse database URL: %w", err)
+	}
+	poolConfig.ConnConfig.RuntimeParams["search_path"] = pgx.Identifier{schema}.Sanitize()
+	return poolConfig, nil
 }

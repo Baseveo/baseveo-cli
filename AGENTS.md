@@ -23,6 +23,7 @@ CLI Go de Baseveo (`baseveo`). Commandes et usage dans `README.md`.
 - `baseveo/.env` est écrit en `0600` et ignoré par git ; `init` refuse d'écraser un projet existant, pour ne jamais changer les secrets d'une pile qui tourne.
 - La pile locale ne publie que le gateway et Postgres, sur `127.0.0.1` seulement.
 - `db reset` demande `yes` (ou `--yes`) avant de supprimer quoi que ce soit.
+- Toute connexion à la base passe par `project.PoolConfig`, qui fixe `search_path` au schéma exposé : sinon `"$user"` (l'utilisateur `baseveo`) envoie les tables sans schéma dans le schéma interne `baseveo`.
 - Aucune commande cloud tant que l'API du cloud n'existe pas : pas de simulation (décision 0008).
 
 ## Conventions

@@ -295,7 +295,11 @@ func (cli *cli) migrationNewCommand() *cobra.Command {
 
 // connect opens the local database of the project.
 func (cli *cli) connect(ctx context.Context, config project.Config, secrets project.Secrets) (*pgxpool.Pool, error) {
-	pool, err := pgxpool.New(ctx, project.LocalDatabaseURL(config, secrets))
+	poolConfig, err := project.PoolConfig(project.LocalDatabaseURL(config, secrets), config.Database.Schema)
+	if err != nil {
+		return nil, fmt.Errorf("open local database: %w", err)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		return nil, fmt.Errorf("open local database: %w", err)
 	}

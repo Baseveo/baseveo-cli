@@ -37,7 +37,7 @@ Chaque projet a sa propre pile Docker (`baseveo-<project_id>`) : plusieurs proje
 
 `--workdir dossier` choisit la racine du projet, le dossier courant par défaut.
 
-Les migrations appliquées sont notées dans `baseveo_migrations.schema_migrations`, à part de celles des services. Une migration déjà appliquée ne doit plus être modifiée : en écrire une nouvelle.
+Les migrations appliquées sont notées dans `baseveo_migrations.schema_migrations`, à part de celles des services. Un nom sans schéma (`CREATE TABLE todos`) va dans le schéma exposé de `config.yaml`. Une migration déjà appliquée ne doit plus être modifiée : en écrire une nouvelle.
 
 ## Types pour le SDK
 
@@ -55,7 +55,7 @@ Les entiers et `numeric` deviennent des nombres, `bool` des booléens, `json` et
 
 ## Images des services
 
-`start` utilise les images publiées `ghcr.io/baseveo/baseveo-<service>`, à la version du CLI (`latest` pour un CLI de développement). Elles ne sont pas encore publiées : en attendant, `--source` construit les images depuis un dossier qui contient les repos `baseveo-gateway`, `baseveo-auth`, `baseveo-rest`, `baseveo-realtime` et `baseveo-storage` :
+`start` utilise les images publiées `ghcr.io/baseveo/baseveo-<service>`, à la version du CLI (`latest` pour un CLI de développement). Elles ne sont pas encore publiées : en attendant, `--source` construit les images depuis un dossier qui contient les repos `baseveo-gateway`, `baseveo-auth`, `baseveo-rest`, `baseveo-realtime`, `baseveo-storage` et `baseveo-meta` :
 
 ```bash
 baseveo start --source ~/code/baseveo

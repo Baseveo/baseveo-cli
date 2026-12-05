@@ -128,3 +128,16 @@ func TestScaffoldKeepsSecretsPrivateAndOutOfGit(t *testing.T) {
 	assert.Contains(t, byPath, project.ConfigFile)
 	assert.Contains(t, byPath, project.MigrationsFolder+"/.gitkeep")
 }
+
+func TestPoolConfigResolvesUnqualifiedNamesInTheExposedSchema(t *testing.T) {
+	poolConfig, err := project.PoolConfig("postgres://baseveo:secret@127.0.0.1:54401/baseveo?sslmode=disable", "public")
+
+	require.NoError(t, err)
+	assert.Equal(t, `"public"`, poolConfig.ConnConfig.RuntimeParams["search_path"])
+}
+
+func TestPoolConfigRefusesAnUnreadableURL(t *testing.T) {
+	_, err := project.PoolConfig("postgres://%zz", "public")
+
+	assert.Error(t, err)
+}

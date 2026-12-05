@@ -72,6 +72,8 @@ func TestTheComposeFilePublishesOnlyTheGatewayAndDatabaseOnTheLoopback(t *testin
 	assert.Equal(t, []string{"127.0.0.1:54401:5432"}, parsed.Services["postgres"].Ports)
 	assert.Empty(t, parsed.Services["rest"].Ports)
 	assert.Empty(t, parsed.Services["auth"].Ports)
+	assert.Contains(t, parsed.Services, "meta")
+	assert.Empty(t, parsed.Services["meta"].Ports)
 }
 
 func TestTagForMatchesTheCLIVersion(t *testing.T) {

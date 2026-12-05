@@ -37,6 +37,7 @@ services:
       - rest
       - realtime
       - storage
+      - meta
 
   auth:
 {{.Image "auth"}}
@@ -77,6 +78,17 @@ services:
       STORAGE_PATH: /data
     volumes:
       - storage-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  meta:
+{{.Image "meta"}}
+    environment:
+      PORT: "8005"
+      # Studio's SQL editor runs as this user: the service_role key gives full control of the database.
+      DATABASE_URL: postgres://baseveo:${POSTGRES_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      DB_SCHEMA: {{.Schema}}
     depends_on:
       postgres:
         condition: service_healthy

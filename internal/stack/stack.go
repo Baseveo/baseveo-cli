@@ -19,7 +19,7 @@ import (
 const Registry = "ghcr.io/baseveo"
 
 // Services lists the Baseveo services, each built from the repository baseveo-<service>.
-var Services = []string{"gateway", "auth", "rest", "realtime", "storage"}
+var Services = []string{"gateway", "auth", "rest", "realtime", "storage", "meta"}
 
 //go:embed compose.yaml.tmpl
 var composeTemplate string
