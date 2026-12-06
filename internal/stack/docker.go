@@ -46,7 +46,7 @@ func explain(err error, arguments []string) error {
 // firstWords keeps the subcommand for messages, without the paths that follow the flags.
 func firstWords(arguments []string) []string {
 	for index, argument := range arguments {
-		if argument == "up" || argument == "down" || argument == "ps" {
+		if argument == "up" || argument == "down" || argument == "ps" || argument == "exec" {
 			return []string{"compose", arguments[index]}
 		}
 	}

@@ -17,8 +17,16 @@ baseveo start     # lance la pile du projet et affiche son URL et ses clés
 `init` écrit :
 
 - `baseveo/config.yaml`, à committer : identifiant du projet, ports locaux (API 54400, Postgres 54401) et schéma exposé (`public`) ;
-- `baseveo/.env`, en `0600` et ignoré par git : mot de passe Postgres, secret JWT, clés `anon` et `service_role`, tirés au hasard pour ce projet ;
+- `baseveo/.env`, en `0600` et ignoré par git : mots de passe Postgres, secret JWT, clés `anon` et `service_role`, tirés au hasard pour ce projet ;
 - `baseveo/.gitignore` et `baseveo/migrations/`.
+
+Aucun service ne se connecte à Postgres en superutilisateur. `start` lance d'abord Postgres, puis le script `10-baseveo-users.sh` (le même que `baseveo-infra`), qui crée les rôles `anon`, `authenticated` et `service_role` et trois utilisateurs :
+
+- `baseveo_api` (rest, storage, meta, ainsi que `db push` et `gen types`) : propriétaire de la base. L'éditeur SQL de Studio agit avec cet utilisateur : il ne lit ni le schéma `auth`, ni les fichiers du serveur, et ne lance aucun programme ;
+- `baseveo_auth` (auth) : propriétaire du seul schéma `auth` ;
+- `baseveo_realtime` (realtime) : agit en `baseveo_api`, avec en plus l'attribut `REPLICATION`.
+
+Le superutilisateur `baseveo` (`POSTGRES_PASSWORD`) ne sert qu'à ce script. Le script est relancé à chaque `start` : sur un projet créé avant ces utilisateurs, le CLI ajoute leurs mots de passe à la fin de `baseveo/.env`, sans toucher aux autres lignes, puis `start` les crée et leur transfère les objets du superutilisateur. Les mots de passe de `baseveo/.env` sont aussi réappliqués à chaque `start`.
 
 Chaque projet a sa propre pile Docker (`baseveo-<project_id>`) : plusieurs projets tournent côte à côte s'ils ont des ports différents. Seuls le gateway et Postgres sont publiés, sur `127.0.0.1` seulement. En local, le gateway accepte toutes les origines CORS : chaque appel doit quand même porter la clé du projet.
 

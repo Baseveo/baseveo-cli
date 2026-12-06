@@ -3,6 +3,7 @@ package stack_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -31,9 +32,14 @@ func (docker *recordingDocker) Capture(_ context.Context, arguments ...string) (
 }
 
 type composeService struct {
-	Image string   `yaml:"image"`
-	Build string   `yaml:"build"`
-	Ports []string `yaml:"ports"`
+	Image       string            `yaml:"image"`
+	Build       string            `yaml:"build"`
+	Ports       []string          `yaml:"ports"`
+	Environment map[string]string `yaml:"environment"`
+	Volumes     []string          `yaml:"volumes"`
+	Healthcheck struct {
+		Test []string `yaml:"test"`
+	} `yaml:"healthcheck"`
 }
 
 type composeFile struct {
@@ -76,6 +82,61 @@ func TestTheComposeFilePublishesOnlyTheGatewayAndDatabaseOnTheLoopback(t *testin
 	assert.Empty(t, parsed.Services["meta"].Ports)
 }
 
+func TestEachServiceConnectsToPostgresAsItsOwnUser(t *testing.T) {
+	tests := []struct {
+		service string
+		want    string
+	}{
+		{service: "auth", want: "postgres://baseveo_auth:${AUTH_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable"},
+		{service: "rest", want: "postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable"},
+		{service: "realtime", want: "postgres://baseveo_realtime:${REALTIME_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable"},
+		{service: "storage", want: "postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable"},
+		{service: "meta", want: "postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable"},
+	}
+	parsed := render(t, stack.Images{Tag: "latest"})
+	for _, test := range tests {
+		t.Run(test.service, func(t *testing.T) {
+			assert.Equal(t, test.want, parsed.Services[test.service].Environment["DATABASE_URL"])
+		})
+	}
+}
+
+func TestNoServiceGetsTheSuperuserPassword(t *testing.T) {
+	parsed := render(t, stack.Images{Tag: "latest"})
+
+	for name, service := range parsed.Services {
+		if name == "postgres" {
+			continue
+		}
+		for variable, value := range service.Environment {
+			assert.NotContains(t, value, "POSTGRES_PASSWORD", "%s %s", name, variable)
+		}
+	}
+}
+
+func TestPostgresGetsThePasswordsTheUsersScriptRequires(t *testing.T) {
+	postgres := render(t, stack.Images{Tag: "latest"}).Services["postgres"]
+
+	for _, name := range []string{"API_DB_PASSWORD", "AUTH_DB_PASSWORD", "REALTIME_DB_PASSWORD"} {
+		assert.Contains(t, string(stack.UsersScript), "${"+name+":?", name)
+		assert.Equal(t, "${"+name+":?missing in baseveo/.env}", postgres.Environment[name])
+	}
+}
+
+func TestPostgresMountsTheUsersScriptFolderAsItsInitScripts(t *testing.T) {
+	postgres := render(t, stack.Images{Tag: "latest"}).Services["postgres"]
+	local := stack.New("/app", project.NewConfig("notes"), &recordingDocker{})
+
+	assert.Contains(t, postgres.Volumes, "./postgres/initdb:/docker-entrypoint-initdb.d:ro")
+	assert.Equal(t, "/app/baseveo/.temp/postgres/initdb/10-baseveo-users.sh", local.UsersScriptPath())
+}
+
+func TestPostgresIsHealthyOnlyOnceItListensOverTCP(t *testing.T) {
+	postgres := render(t, stack.Images{Tag: "latest"}).Services["postgres"]
+
+	assert.Contains(t, strings.Join(postgres.Healthcheck.Test, " "), "pg_isready -h 127.0.0.1 ")
+}
+
 func TestTagForMatchesTheCLIVersion(t *testing.T) {
 	tests := []struct {
 		version string
@@ -92,16 +153,44 @@ func TestTagForMatchesTheCLIVersion(t *testing.T) {
 	}
 }
 
+// onProjectStack prefixes each command with the compose flags of the notes project under /app.
+func onProjectStack(commands ...[]string) [][]string {
+	prefix := []string{"compose", "--project-name", "baseveo-notes", "--file", "/app/baseveo/.temp/docker-compose.yml", "--env-file", "/app/baseveo/.env"}
+	prefixed := make([][]string, 0, len(commands))
+	for _, command := range commands {
+		prefixed = append(prefixed, append(append([]string{}, prefix...), command...))
+	}
+	return prefixed
+}
+
 func TestUpAndDownRunComposeOnTheProjectStack(t *testing.T) {
+	startPostgres := []string{"up", "--detach", "--wait", "postgres"}
+	createUsers := []string{"exec", "-T", "postgres", "bash", "/docker-entrypoint-initdb.d/10-baseveo-users.sh"}
 	tests := []struct {
 		name   string
 		action func(*stack.Stack) error
-		want   []string
+		want   [][]string
 	}{
-		{name: "up", action: func(s *stack.Stack) error { return s.Up(context.Background(), false) }, want: []string{"up", "--detach", "--wait"}},
-		{name: "up with build", action: func(s *stack.Stack) error { return s.Up(context.Background(), true) }, want: []string{"up", "--detach", "--wait", "--build"}},
-		{name: "down keeping data", action: func(s *stack.Stack) error { return s.Down(context.Background(), false) }, want: []string{"down"}},
-		{name: "down deleting data", action: func(s *stack.Stack) error { return s.Down(context.Background(), true) }, want: []string{"down", "--volumes"}},
+		{
+			name:   "up creates the database users before the services start",
+			action: func(s *stack.Stack) error { return s.Up(context.Background(), false) },
+			want:   onProjectStack(startPostgres, createUsers, []string{"up", "--detach", "--wait"}),
+		},
+		{
+			name:   "up with build",
+			action: func(s *stack.Stack) error { return s.Up(context.Background(), true) },
+			want:   onProjectStack(startPostgres, createUsers, []string{"up", "--detach", "--wait", "--build"}),
+		},
+		{
+			name:   "down keeping data",
+			action: func(s *stack.Stack) error { return s.Down(context.Background(), false) },
+			want:   onProjectStack([]string{"down"}),
+		},
+		{
+			name:   "down deleting data",
+			action: func(s *stack.Stack) error { return s.Down(context.Background(), true) },
+			want:   onProjectStack([]string{"down", "--volumes"}),
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -110,10 +199,19 @@ func TestUpAndDownRunComposeOnTheProjectStack(t *testing.T) {
 
 			require.NoError(t, test.action(local))
 
-			prefix := []string{"compose", "--project-name", "baseveo-notes", "--file", "/app/baseveo/.temp/docker-compose.yml", "--env-file", "/app/baseveo/.env"}
-			assert.Equal(t, [][]string{append(prefix, test.want...)}, docker.commands)
+			assert.Equal(t, test.want, docker.commands)
 		})
 	}
+}
+
+func TestUpStartsNoServiceWhenPostgresFails(t *testing.T) {
+	docker := &recordingDocker{err: errors.New("port already in use")}
+	local := stack.New("/app", project.NewConfig("notes"), docker)
+
+	err := local.Up(context.Background(), false)
+
+	require.ErrorContains(t, err, "port already in use")
+	assert.Len(t, docker.commands, 1)
 }
 
 func TestStatusReadsComposeOutput(t *testing.T) {

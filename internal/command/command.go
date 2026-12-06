@@ -126,10 +126,18 @@ func (cli *cli) initCommand() *cobra.Command {
 	return command
 }
 
+// load reads the project and adds the database passwords that an older baseveo/.env lacks.
 func (cli *cli) load() (project.Config, project.Secrets, *stack.Stack, error) {
 	config, secrets, err := project.Load(cli.root)
 	if err != nil {
 		return project.Config{}, project.Secrets{}, nil, err
+	}
+	secrets, added, err := project.CompleteSecretsFile(cli.root, secrets, cli.environment.Random)
+	if err != nil {
+		return project.Config{}, project.Secrets{}, nil, err
+	}
+	if len(added) > 0 {
+		cli.printf("Added %s to %s. baseveo start creates these database users.\n", strings.Join(added, ", "), project.SecretsFile)
 	}
 	return config, secrets, stack.New(cli.root, config, cli.environment.Docker), nil
 }
@@ -166,6 +174,13 @@ func (cli *cli) startStack(ctx context.Context, config project.Config, local *st
 	}
 	if err := os.WriteFile(local.ComposePath(), composeFile, 0o600); err != nil {
 		return fmt.Errorf("write compose file: %w", err)
+	}
+	// Read inside the container by the postgres user, so readable by all; it holds no secret.
+	if err := os.MkdirAll(filepath.Dir(local.UsersScriptPath()), 0o755); err != nil { //nolint:gosec // see above
+		return fmt.Errorf("create the init scripts folder: %w", err)
+	}
+	if err := os.WriteFile(local.UsersScriptPath(), stack.UsersScript, 0o755); err != nil { //nolint:gosec // see above; executable, so the image runs it with bash
+		return fmt.Errorf("write the database users script: %w", err)
 	}
 	return local.Up(ctx, source != "")
 }

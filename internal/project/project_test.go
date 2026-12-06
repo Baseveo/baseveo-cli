@@ -79,7 +79,9 @@ func TestNewSecretsAreDistinctAndSafeInURLs(t *testing.T) {
 	secrets, err := project.NewSecrets(predictable())
 
 	require.NoError(t, err)
-	assert.Len(t, secrets.PostgresPassword, 48)
+	for _, password := range []string{secrets.PostgresPassword, secrets.APIDatabasePassword, secrets.AuthDatabasePassword, secrets.RealtimeDatabasePassword} {
+		assert.Regexp(t, `^[0-9a-f]{48}$`, password)
+	}
 	assert.Regexp(t, `^[A-Za-z0-9_-]{64}$`, secrets.AnonKey)
 	assert.Regexp(t, `^[A-Za-z0-9_-]{64}$`, secrets.ServiceRoleKey)
 	assert.Regexp(t, `^[A-Za-z0-9_-]{64}$`, secrets.JWTSecret)
@@ -91,8 +93,14 @@ func TestNewSecretsFailsWithoutRandomness(t *testing.T) {
 	assert.ErrorContains(t, err, "generate secret")
 }
 
+// complete holds a value for every secret.
+var complete = project.Secrets{
+	PostgresPassword: "p", APIDatabasePassword: "api", AuthDatabasePassword: "auth", RealtimeDatabasePassword: "realtime",
+	JWTSecret: "j", AnonKey: "a", ServiceRoleKey: "s",
+}
+
 func TestSecretsSurviveAnEncodeParseRoundTrip(t *testing.T) {
-	secrets := project.Secrets{PostgresPassword: "p", JWTSecret: "j", AnonKey: "a", ServiceRoleKey: "s"}
+	secrets := complete
 
 	parsed, err := project.ParseSecrets(project.EncodeSecrets(secrets))
 
@@ -106,16 +114,60 @@ func TestParseSecretsRefusesAMissingSecret(t *testing.T) {
 	assert.ErrorContains(t, err, "SERVICE_ROLE_KEY")
 }
 
+func TestParseSecretsAcceptsAProjectCreatedBeforeTheDatabaseUsers(t *testing.T) {
+	secrets, err := project.ParseSecrets([]byte("POSTGRES_PASSWORD=p\nJWT_SECRET=j\nANON_KEY=a\nSERVICE_ROLE_KEY=s\n"))
+
+	require.NoError(t, err)
+	assert.Equal(t, project.Secrets{PostgresPassword: "p", JWTSecret: "j", AnonKey: "a", ServiceRoleKey: "s"}, secrets)
+}
+
+func TestCompleteSecretsDrawsOnlyTheMissingDatabasePasswords(t *testing.T) {
+	older := project.Secrets{PostgresPassword: "p", AuthDatabasePassword: "auth", JWTSecret: "j", AnonKey: "a", ServiceRoleKey: "s"}
+
+	completed, added, err := project.CompleteSecrets(older, predictable())
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"API_DB_PASSWORD", "REALTIME_DB_PASSWORD"}, added)
+	assert.Regexp(t, `^[0-9a-f]{48}$`, completed.APIDatabasePassword)
+	assert.Regexp(t, `^[0-9a-f]{48}$`, completed.RealtimeDatabasePassword)
+	assert.Equal(t, "auth", completed.AuthDatabasePassword)
+	assert.Equal(t, "p", completed.PostgresPassword)
+	assert.Equal(t, "s", completed.ServiceRoleKey)
+}
+
+func TestCompleteSecretsLeavesACompleteProjectAlone(t *testing.T) {
+	completed, added, err := project.CompleteSecrets(complete, bytes.NewReader(nil))
+
+	require.NoError(t, err)
+	assert.Empty(t, added)
+	assert.Equal(t, complete, completed)
+}
+
+func TestCompleteSecretsFailsWithoutRandomness(t *testing.T) {
+	_, _, err := project.CompleteSecrets(project.Secrets{PostgresPassword: "p"}, bytes.NewReader(nil))
+
+	assert.ErrorContains(t, err, "generate secret")
+}
+
+func TestAddedSecretsParseBackAfterAnOlderSecretsFile(t *testing.T) {
+	older := []byte("POSTGRES_PASSWORD=p\nJWT_SECRET=j\nANON_KEY=a\nSERVICE_ROLE_KEY=s")
+	names := []string{"API_DB_PASSWORD", "AUTH_DB_PASSWORD", "REALTIME_DB_PASSWORD"}
+
+	parsed, err := project.ParseSecrets(append(older, project.EncodeAddedSecrets(complete, names)...))
+
+	require.NoError(t, err)
+	assert.Equal(t, complete, parsed)
+}
+
 func TestLocalURLsPointAtTheLoopback(t *testing.T) {
 	config := project.NewConfig("notes")
-	secrets := project.Secrets{PostgresPassword: "secret"}
 
 	assert.Equal(t, "http://127.0.0.1:54400", project.LocalAPIURL(config))
-	assert.Equal(t, "postgres://baseveo:secret@127.0.0.1:54401/baseveo?sslmode=disable", project.LocalDatabaseURL(config, secrets))
+	assert.Equal(t, "postgres://baseveo_api:api@127.0.0.1:54401/baseveo?sslmode=disable", project.LocalDatabaseURL(config, complete))
 }
 
 func TestScaffoldKeepsSecretsPrivateAndOutOfGit(t *testing.T) {
-	files, err := project.Scaffold(project.NewConfig("notes"), project.Secrets{PostgresPassword: "p", JWTSecret: "j", AnonKey: "a", ServiceRoleKey: "s"})
+	files, err := project.Scaffold(project.NewConfig("notes"), complete)
 	require.NoError(t, err)
 
 	byPath := map[string]project.File{}

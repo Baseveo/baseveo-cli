@@ -26,6 +26,17 @@ var composeTemplate string
 
 var parsedTemplate = template.Must(template.New("compose").Parse(composeTemplate))
 
+// UsersScript creates the non-superuser database users the services connect as. It is a copy of
+// baseveo-infra/compose/postgres/initdb/10-baseveo-users.sh: the two stay identical.
+//
+//go:embed 10-baseveo-users.sh
+var UsersScript []byte
+
+const usersScriptName = "10-baseveo-users.sh"
+
+// usersScriptInContainer is where the Compose file mounts UsersScript in the postgres container.
+const usersScriptInContainer = "/docker-entrypoint-initdb.d/" + usersScriptName
+
 // Images says where the service images come from.
 type Images struct {
 	// Tag of the published images, such as v0.1.0; latest for a development CLI.
@@ -116,6 +127,12 @@ func (stack *Stack) ComposePath() string {
 	return filepath.Join(stack.root, filepath.FromSlash(project.TemporaryFolder), "docker-compose.yml")
 }
 
+// UsersScriptPath is where Start writes UsersScript, in the folder the Compose file mounts as the
+// postgres image's init scripts.
+func (stack *Stack) UsersScriptPath() string {
+	return filepath.Join(filepath.Dir(stack.ComposePath()), "postgres", "initdb", usersScriptName)
+}
+
 func (stack *Stack) compose(arguments ...string) []string {
 	return append([]string{
 		"compose",
@@ -127,7 +144,18 @@ func (stack *Stack) compose(arguments ...string) []string {
 
 // Up starts the stack from the Compose file at ComposePath and waits until it runs. build
 // rebuilds images from sources.
+//
+// Postgres only runs its init scripts on an empty volume. So Up starts Postgres alone and runs
+// UsersScript again before the services connect: it creates the users on a volume made before
+// them, and sets their passwords to those of baseveo/.env. The script is idempotent.
 func (stack *Stack) Up(ctx context.Context, build bool) error {
+	if err := stack.docker.Run(ctx, stack.compose("up", "--detach", "--wait", "postgres")...); err != nil {
+		return err
+	}
+	// Captured: psql reports every statement, which tells the user nothing. Errors still show.
+	if _, err := stack.docker.Capture(ctx, stack.compose("exec", "-T", "postgres", "bash", usersScriptInContainer)...); err != nil {
+		return fmt.Errorf("create the database users: %w", err)
+	}
 	arguments := []string{"up", "--detach", "--wait"}
 	if build {
 		arguments = append(arguments, "--build")

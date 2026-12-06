@@ -3,6 +3,7 @@ package project
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -56,4 +57,25 @@ func Load(root string) (Config, Secrets, error) {
 		return Config{}, Secrets{}, err
 	}
 	return config, secrets, nil
+}
+
+// CompleteSecretsFile adds the database passwords that baseveo/.env lacks, drawn from random,
+// and returns the completed secrets with the names it added. A project created before the
+// services had their own database users gets them this way; existing lines never change.
+func CompleteSecretsFile(root string, secrets Secrets, random io.Reader) (Secrets, []string, error) {
+	completed, added, err := CompleteSecrets(secrets, random)
+	if err != nil || len(added) == 0 {
+		return completed, nil, err
+	}
+	file, err := os.OpenFile(filepath.Join(root, SecretsFile), os.O_APPEND|os.O_WRONLY, 0) //nolint:gosec // the user picks their own project root
+	if err != nil {
+		return Secrets{}, nil, fmt.Errorf("open %s: %w", SecretsFile, err)
+	}
+	if _, err := file.Write(EncodeAddedSecrets(completed, added)); err != nil {
+		return Secrets{}, nil, fmt.Errorf("add passwords to %s: %w", SecretsFile, errors.Join(err, file.Close()))
+	}
+	if err := file.Close(); err != nil {
+		return Secrets{}, nil, fmt.Errorf("add passwords to %s: %w", SecretsFile, err)
+	}
+	return completed, added, nil
 }
