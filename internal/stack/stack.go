@@ -152,8 +152,10 @@ func (stack *Stack) Up(ctx context.Context, build bool) error {
 	if err := stack.docker.Run(ctx, stack.compose("up", "--detach", "--wait", "postgres")...); err != nil {
 		return err
 	}
-	// Captured: psql reports every statement, which tells the user nothing. Errors still show.
-	if _, err := stack.docker.Capture(ctx, stack.compose("exec", "-T", "postgres", "bash", usersScriptInContainer)...); err != nil {
+	// Captured: psql reports every statement, which tells the user nothing. Its notices on an
+	// existing volume ("already exists, skipping") are silenced too; errors still show.
+	createUsers := stack.compose("exec", "-T", "--env", "PGOPTIONS=-c client_min_messages=warning", "postgres", "bash", usersScriptInContainer)
+	if _, err := stack.docker.Capture(ctx, createUsers...); err != nil {
 		return fmt.Errorf("create the database users: %w", err)
 	}
 	arguments := []string{"up", "--detach", "--wait"}

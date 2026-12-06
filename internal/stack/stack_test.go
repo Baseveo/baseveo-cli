@@ -165,7 +165,7 @@ func onProjectStack(commands ...[]string) [][]string {
 
 func TestUpAndDownRunComposeOnTheProjectStack(t *testing.T) {
 	startPostgres := []string{"up", "--detach", "--wait", "postgres"}
-	createUsers := []string{"exec", "-T", "postgres", "bash", "/docker-entrypoint-initdb.d/10-baseveo-users.sh"}
+	createUsers := []string{"exec", "-T", "--env", "PGOPTIONS=-c client_min_messages=warning", "postgres", "bash", "/docker-entrypoint-initdb.d/10-baseveo-users.sh"}
 	tests := []struct {
 		name   string
 		action func(*stack.Stack) error
