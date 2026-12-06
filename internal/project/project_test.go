@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/baseveo/baseveo-cli/internal/project"
+	basetoken "github.com/baseveo/baseveo-go/accesstoken"
 )
 
 // predictable is a random source that always gives the same bytes.
@@ -94,11 +95,20 @@ func TestNewSecretsAreDistinctAndSafeInURLs(t *testing.T) {
 		assert.Regexp(t, `^[0-9a-f]{48}$`, password)
 	}
 	for _, key := range []string{
-		secrets.AnonKey, secrets.ServiceRoleKey, secrets.JWTSecret,
+		secrets.AnonKey, secrets.ServiceRoleKey,
 		secrets.AuthServiceSecret, secrets.RestServiceSecret, secrets.RealtimeServiceSecret, secrets.StorageServiceSecret, secrets.MetaServiceSecret,
 	} {
 		assert.Regexp(t, `^[A-Za-z0-9_-]{64}$`, key)
 	}
+}
+
+func TestNewSecretsHoldASigningKeyAndItsPublicKey(t *testing.T) {
+	secrets, err := project.NewSecrets(predictable())
+
+	require.NoError(t, err)
+	signingKey, err := basetoken.ParsePrivateKey(secrets.JWTSigningKey)
+	require.NoError(t, err)
+	assert.Equal(t, signingKey.Public().Encode(), secrets.JWTPublicKeys)
 }
 
 func TestNewSecretsAreAllDifferentSoTheGatewayAcceptsThem(t *testing.T) {
@@ -107,11 +117,12 @@ func TestNewSecretsAreAllDifferentSoTheGatewayAcceptsThem(t *testing.T) {
 	require.NoError(t, err)
 	distinct := map[string]bool{
 		secrets.PostgresPassword: true, secrets.APIDatabasePassword: true, secrets.AuthDatabasePassword: true,
-		secrets.RealtimeDatabasePassword: true, secrets.JWTSecret: true, secrets.AnonKey: true, secrets.ServiceRoleKey: true,
+		secrets.RealtimeDatabasePassword: true, secrets.JWTSigningKey: true, secrets.JWTPublicKeys: true,
+		secrets.AnonKey: true, secrets.ServiceRoleKey: true,
 		secrets.AuthServiceSecret: true, secrets.RestServiceSecret: true, secrets.RealtimeServiceSecret: true,
 		secrets.StorageServiceSecret: true, secrets.MetaServiceSecret: true,
 	}
-	assert.Len(t, distinct, 12)
+	assert.Len(t, distinct, 13)
 }
 
 func TestNewSecretsFailsWithoutRandomness(t *testing.T) {
@@ -123,14 +134,14 @@ func TestNewSecretsFailsWithoutRandomness(t *testing.T) {
 // complete holds a value for every secret.
 var complete = project.Secrets{
 	PostgresPassword: "p", APIDatabasePassword: "api", AuthDatabasePassword: "auth", RealtimeDatabasePassword: "realtime",
-	JWTSecret: "j", AnonKey: "a", ServiceRoleKey: "s",
+	JWTSigningKey: "signing", JWTPublicKeys: "public", AnonKey: "a", ServiceRoleKey: "s",
 	AuthServiceSecret: "auth-gateway", RestServiceSecret: "rest-gateway", RealtimeServiceSecret: "realtime-gateway",
 	StorageServiceSecret: "storage-gateway", MetaServiceSecret: "meta-gateway",
 }
 
 // addedLater are the secrets that projects created by the first CLI releases lack.
 var addedLater = []string{
-	"API_DB_PASSWORD", "AUTH_DB_PASSWORD", "REALTIME_DB_PASSWORD",
+	"API_DB_PASSWORD", "AUTH_DB_PASSWORD", "REALTIME_DB_PASSWORD", "JWT_SIGNING_KEY", "JWT_PUBLIC_KEYS",
 	"AUTH_SERVICE_SECRET", "REST_SERVICE_SECRET", "REALTIME_SERVICE_SECRET", "STORAGE_SERVICE_SECRET", "META_SERVICE_SECRET",
 }
 
@@ -153,25 +164,38 @@ func TestParseSecretsAcceptsAProjectCreatedByAnOlderCLI(t *testing.T) {
 	secrets, err := project.ParseSecrets([]byte("POSTGRES_PASSWORD=p\nJWT_SECRET=j\nANON_KEY=a\nSERVICE_ROLE_KEY=s\n"))
 
 	require.NoError(t, err)
-	assert.Equal(t, project.Secrets{PostgresPassword: "p", JWTSecret: "j", AnonKey: "a", ServiceRoleKey: "s"}, secrets)
+	assert.Equal(t, project.Secrets{PostgresPassword: "p", AnonKey: "a", ServiceRoleKey: "s"}, secrets)
 }
 
 func TestCompleteSecretsDrawsOnlyTheMissingSecrets(t *testing.T) {
 	older := project.Secrets{
 		PostgresPassword: "p", APIDatabasePassword: "api", AuthDatabasePassword: "auth", RealtimeDatabasePassword: "realtime",
-		JWTSecret: "j", AnonKey: "a", ServiceRoleKey: "s", RestServiceSecret: "rest-gateway",
+		AnonKey: "a", ServiceRoleKey: "s", RestServiceSecret: "rest-gateway",
 	}
 
 	completed, added, err := project.CompleteSecrets(older, predictable())
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"AUTH_SERVICE_SECRET", "REALTIME_SERVICE_SECRET", "STORAGE_SERVICE_SECRET", "META_SERVICE_SECRET"}, added)
+	assert.Equal(t, []string{"JWT_SIGNING_KEY", "JWT_PUBLIC_KEYS", "AUTH_SERVICE_SECRET", "REALTIME_SERVICE_SECRET", "STORAGE_SERVICE_SECRET", "META_SERVICE_SECRET"}, added)
 	assert.Regexp(t, `^[A-Za-z0-9_-]{64}$`, completed.AuthServiceSecret)
 	assert.Regexp(t, `^[A-Za-z0-9_-]{64}$`, completed.MetaServiceSecret)
 	assert.Equal(t, "rest-gateway", completed.RestServiceSecret)
 	assert.Equal(t, "auth", completed.AuthDatabasePassword)
 	assert.Equal(t, "p", completed.PostgresPassword)
 	assert.Equal(t, "s", completed.ServiceRoleKey)
+}
+
+// Projects created before decision 0015 have a JWT_SECRET and no signing key: they get a key
+// pair whose public half matches, or no token would verify.
+func TestCompleteSecretsGivesAnOlderProjectAMatchingKeyPair(t *testing.T) {
+	older := project.Secrets{PostgresPassword: "p", AnonKey: "a", ServiceRoleKey: "s"}
+
+	completed, _, err := project.CompleteSecrets(older, predictable())
+
+	require.NoError(t, err)
+	signingKey, err := basetoken.ParsePrivateKey(completed.JWTSigningKey)
+	require.NoError(t, err)
+	assert.Equal(t, signingKey.Public().Encode(), completed.JWTPublicKeys)
 }
 
 func TestCompleteSecretsLeavesACompleteProjectAlone(t *testing.T) {

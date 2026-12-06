@@ -35,7 +35,8 @@ services:
 {{.Image "gateway"}}
     environment:
       PORT: "8000"
-      JWT_SECRET: ${JWT_SECRET:?missing in baseveo/.env}
+      # Public keys only: the gateway verifies access tokens and cannot sign them.
+      JWT_PUBLIC_KEYS: ${JWT_PUBLIC_KEYS:?missing in baseveo/.env}
       ANON_KEY: ${ANON_KEY:?missing in baseveo/.env}
       SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY:?missing in baseveo/.env}
       CORS_ALLOWED_ORIGINS: "*"
@@ -63,7 +64,10 @@ services:
       GATEWAY_SECRET: ${AUTH_SERVICE_SECRET:?missing in baseveo/.env}
       # Owns the auth schema only.
       DATABASE_URL: postgres://baseveo_auth:${AUTH_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
-      JWT_SECRET: ${JWT_SECRET}
+      # The only service that signs access tokens.
+      JWT_SIGNING_KEY: ${JWT_SIGNING_KEY:?missing in baseveo/.env}
+      # Auth verifies access tokens too: during a rotation it must accept the old key.
+      JWT_PUBLIC_KEYS: ${JWT_PUBLIC_KEYS:?missing in baseveo/.env}
     depends_on:
       postgres:
         condition: service_healthy
@@ -90,7 +94,7 @@ services:
       GATEWAY_SECRET: ${REALTIME_SERVICE_SECRET:?missing in baseveo/.env}
       # Acts as baseveo_api, with the REPLICATION attribute that baseveo_api does not have.
       DATABASE_URL: postgres://baseveo_realtime:${REALTIME_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
-      JWT_SECRET: ${JWT_SECRET}
+      JWT_PUBLIC_KEYS: ${JWT_PUBLIC_KEYS:?missing in baseveo/.env}
       DB_SCHEMA: {{.Schema}}
     depends_on:
       postgres:

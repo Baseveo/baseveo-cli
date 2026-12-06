@@ -18,6 +18,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.yaml.in/yaml/v3"
+
+	basetoken "github.com/baseveo/baseveo-go/accesstoken"
 )
 
 // Paths inside the application, relative to its root.
@@ -149,9 +151,12 @@ type Secrets struct {
 	APIDatabasePassword      string
 	AuthDatabasePassword     string
 	RealtimeDatabasePassword string
-	JWTSecret                string
-	AnonKey                  string
-	ServiceRoleKey           string
+	// JWTSigningKey signs access tokens and only auth gets it; JWTPublicKeys, derived from it,
+	// lets the gateway and realtime verify them (decision 0015).
+	JWTSigningKey  string
+	JWTPublicKeys  string
+	AnonKey        string
+	ServiceRoleKey string
 	// What the gateway sends each service to show a request comes from it. The gateway knows
 	// all five, each service only its own.
 	AuthServiceSecret     string
@@ -170,6 +175,11 @@ const (
 	// key: 48 random bytes in URL-safe base64, since the anon key travels in the realtime
 	// WebSocket's query string.
 	key
+	// signingKey: a hybrid ML-DSA-65 + Ed25519 access token key, drawn by baseveo-go.
+	signingKey
+	// publicKeys: the public half of JWT_SIGNING_KEY, drawn nothing of its own. Its spec comes
+	// right after the signing key's, so the two always match.
+	publicKeys
 )
 
 type secretSpec struct {
@@ -186,7 +196,10 @@ var secretSpecs = []secretSpec{
 	{name: "API_DB_PASSWORD", kind: password, addedLater: true},
 	{name: "AUTH_DB_PASSWORD", kind: password, addedLater: true},
 	{name: "REALTIME_DB_PASSWORD", kind: password, addedLater: true},
-	{name: "JWT_SECRET", kind: key},
+	// They replaced JWT_SECRET, which projects created before decision 0015 still hold unused.
+	// JWT_PUBLIC_KEYS is derived from JWT_SIGNING_KEY, so it must come after it.
+	{name: "JWT_SIGNING_KEY", kind: signingKey, addedLater: true},
+	{name: "JWT_PUBLIC_KEYS", kind: publicKeys, addedLater: true},
 	{name: "ANON_KEY", kind: key},
 	{name: "SERVICE_ROLE_KEY", kind: key},
 	{name: "AUTH_SERVICE_SECRET", kind: key, addedLater: true},
@@ -202,7 +215,8 @@ func (secrets *Secrets) byName() map[string]*string {
 		"API_DB_PASSWORD":         &secrets.APIDatabasePassword,
 		"AUTH_DB_PASSWORD":        &secrets.AuthDatabasePassword,
 		"REALTIME_DB_PASSWORD":    &secrets.RealtimeDatabasePassword,
-		"JWT_SECRET":              &secrets.JWTSecret,
+		"JWT_SIGNING_KEY":         &secrets.JWTSigningKey,
+		"JWT_PUBLIC_KEYS":         &secrets.JWTPublicKeys,
 		"ANON_KEY":                &secrets.AnonKey,
 		"SERVICE_ROLE_KEY":        &secrets.ServiceRoleKey,
 		"AUTH_SERVICE_SECRET":     &secrets.AuthServiceSecret,
@@ -213,8 +227,23 @@ func (secrets *Secrets) byName() map[string]*string {
 	}
 }
 
-// drawSecret draws one secret of kind from random.
-func drawSecret(random io.Reader, kind secretKind) (string, error) {
+// drawSecret draws one secret of kind from random. values holds the secrets drawn so far, from
+// which a publicKeys secret is derived.
+func drawSecret(random io.Reader, kind secretKind, values map[string]*string) (string, error) {
+	switch kind {
+	case signingKey:
+		generated, err := basetoken.GenerateKey(random)
+		if err != nil {
+			return "", fmt.Errorf("generate secret: %w", err)
+		}
+		return generated.Encode(), nil
+	case publicKeys:
+		parsed, err := basetoken.ParsePrivateKey(*values["JWT_SIGNING_KEY"])
+		if err != nil {
+			return "", fmt.Errorf("derive JWT_PUBLIC_KEYS from JWT_SIGNING_KEY: %w", err)
+		}
+		return parsed.Public().Encode(), nil
+	}
 	size := 48
 	if kind == password {
 		size = 24
@@ -234,7 +263,7 @@ func NewSecrets(random io.Reader) (Secrets, error) {
 	secrets := Secrets{}
 	values := secrets.byName()
 	for _, spec := range secretSpecs {
-		value, err := drawSecret(random, spec.kind)
+		value, err := drawSecret(random, spec.kind, values)
 		if err != nil {
 			return Secrets{}, err
 		}
@@ -254,7 +283,7 @@ func CompleteSecrets(secrets Secrets, random io.Reader) (Secrets, []string, erro
 		if !spec.addedLater || *values[spec.name] != "" {
 			continue
 		}
-		value, err := drawSecret(random, spec.kind)
+		value, err := drawSecret(random, spec.kind, values)
 		if err != nil {
 			return Secrets{}, nil, err
 		}

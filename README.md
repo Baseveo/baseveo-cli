@@ -17,7 +17,7 @@ baseveo start     # lance la pile du projet et affiche son URL et ses clés
 `init` écrit :
 
 - `baseveo/config.yaml`, à committer : identifiant du projet, ports locaux (API 54400, Postgres 54401) et schéma exposé (`public`) ;
-- `baseveo/.env`, en `0600` et ignoré par git : mots de passe Postgres, secret JWT, clés `anon` et `service_role`, secrets du gateway envers chaque service, tous tirés au hasard pour ce projet ;
+- `baseveo/.env`, en `0600` et ignoré par git : mots de passe Postgres, paire de clés qui signe les jetons d'accès (`JWT_SIGNING_KEY`, pour auth seul, et `JWT_PUBLIC_KEYS`, pour auth, gateway et realtime, voir la décision 0015), clés `anon` et `service_role`, secrets du gateway envers chaque service, tous tirés au hasard pour ce projet ;
 - `baseveo/.gitignore` et `baseveo/migrations/`.
 
 Aucun service ne se connecte à Postgres en superutilisateur. `start` lance d'abord Postgres, puis le script `10-baseveo-users.sh` (le même que `baseveo-infra`), qui crée les rôles `anon`, `authenticated` et `service_role` et trois utilisateurs :
@@ -30,7 +30,7 @@ Le superutilisateur `baseveo` (`POSTGRES_PASSWORD`) ne sert qu'à ce script. Le 
 
 Chaque service n'accepte que les requêtes qui portent son propre secret, que seul le gateway lui envoie (`AUTH_SERVICE_SECRET`, `REST_SERVICE_SECRET`, `REALTIME_SERVICE_SECRET`, `STORAGE_SERVICE_SECRET`, `META_SERVICE_SECRET`) : un en-tête d'identité forgé envoyé directement à un service reçoit 401.
 
-Sur un projet créé par une version plus ancienne du CLI, toute commande ajoute à la fin de `baseveo/.env` les secrets qui manquent à la pile actuelle, sans toucher aux autres lignes.
+Sur un projet créé par une version plus ancienne du CLI, toute commande ajoute à la fin de `baseveo/.env` les secrets qui manquent à la pile actuelle, sans toucher aux autres lignes. Un projet créé avant la décision 0015 reçoit ainsi une paire de clés de signature ; sa ligne `JWT_SECRET` ne sert plus et peut être supprimée. Les jetons d'accès déjà émis sont refusés : il faut se reconnecter.
 
 Chaque projet a sa propre pile Docker (`baseveo-<project_id>`) : plusieurs projets tournent côte à côte s'ils ont des ports différents. Seuls le gateway et Postgres sont publiés, sur `127.0.0.1` seulement. En local, le gateway accepte toutes les origines CORS : chaque appel doit quand même porter la clé du projet.
 

@@ -156,6 +156,29 @@ func secretsIn(environment map[string]string) []string {
 	return found
 }
 
+// Only auth signs access tokens: a service that only verifies them must not be able to forge one.
+func TestOnlyAuthGetsTheTokenSigningKey(t *testing.T) {
+	parsed := render(t, stack.Images{Tag: "latest"})
+
+	for name, service := range parsed.Services {
+		for variable, value := range service.Environment {
+			if name == "auth" && variable == "JWT_SIGNING_KEY" {
+				continue
+			}
+			assert.NotContains(t, value, "JWT_SIGNING_KEY", "%s %s", name, variable)
+		}
+	}
+	assert.Equal(t, "${JWT_SIGNING_KEY:?missing in baseveo/.env}", parsed.Services["auth"].Environment["JWT_SIGNING_KEY"])
+}
+
+func TestTokenVerifyingServicesGetThePublicKeys(t *testing.T) {
+	parsed := render(t, stack.Images{Tag: "latest"})
+
+	for _, name := range []string{"gateway", "realtime", "auth"} {
+		assert.Equal(t, "${JWT_PUBLIC_KEYS:?missing in baseveo/.env}", parsed.Services[name].Environment["JWT_PUBLIC_KEYS"], name)
+	}
+}
+
 func TestPostgresGetsThePasswordsTheUsersScriptRequires(t *testing.T) {
 	postgres := render(t, stack.Images{Tag: "latest"}).Services["postgres"]
 
