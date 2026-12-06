@@ -12,7 +12,6 @@ import (
 	"io"
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -153,85 +152,114 @@ type Secrets struct {
 	JWTSecret                string
 	AnonKey                  string
 	ServiceRoleKey           string
+	// What the gateway sends each service to show a request comes from it. The gateway knows
+	// all five, each service only its own.
+	AuthServiceSecret     string
+	RestServiceSecret     string
+	RealtimeServiceSecret string
+	StorageServiceSecret  string
+	MetaServiceSecret     string
 }
 
-func draw(random io.Reader, size int) ([]byte, error) {
+// secretKind says how a secret is drawn.
+type secretKind int
+
+const (
+	// password: 24 random bytes in hex, safe inside a database URL.
+	password secretKind = iota
+	// key: 48 random bytes in URL-safe base64, since the anon key travels in the realtime
+	// WebSocket's query string.
+	key
+)
+
+type secretSpec struct {
+	name string
+	kind secretKind
+	// addedLater marks a secret that projects created by an older CLI lack: CompleteSecrets
+	// draws it instead of ParseSecrets refusing the file.
+	addedLater bool
+}
+
+// secretSpecs lists every secret, in the order of baseveo/.env.
+var secretSpecs = []secretSpec{
+	{name: "POSTGRES_PASSWORD", kind: password},
+	{name: "API_DB_PASSWORD", kind: password, addedLater: true},
+	{name: "AUTH_DB_PASSWORD", kind: password, addedLater: true},
+	{name: "REALTIME_DB_PASSWORD", kind: password, addedLater: true},
+	{name: "JWT_SECRET", kind: key},
+	{name: "ANON_KEY", kind: key},
+	{name: "SERVICE_ROLE_KEY", kind: key},
+	{name: "AUTH_SERVICE_SECRET", kind: key, addedLater: true},
+	{name: "REST_SERVICE_SECRET", kind: key, addedLater: true},
+	{name: "REALTIME_SERVICE_SECRET", kind: key, addedLater: true},
+	{name: "STORAGE_SERVICE_SECRET", kind: key, addedLater: true},
+	{name: "META_SERVICE_SECRET", kind: key, addedLater: true},
+}
+
+func (secrets *Secrets) byName() map[string]*string {
+	return map[string]*string{
+		"POSTGRES_PASSWORD":       &secrets.PostgresPassword,
+		"API_DB_PASSWORD":         &secrets.APIDatabasePassword,
+		"AUTH_DB_PASSWORD":        &secrets.AuthDatabasePassword,
+		"REALTIME_DB_PASSWORD":    &secrets.RealtimeDatabasePassword,
+		"JWT_SECRET":              &secrets.JWTSecret,
+		"ANON_KEY":                &secrets.AnonKey,
+		"SERVICE_ROLE_KEY":        &secrets.ServiceRoleKey,
+		"AUTH_SERVICE_SECRET":     &secrets.AuthServiceSecret,
+		"REST_SERVICE_SECRET":     &secrets.RestServiceSecret,
+		"REALTIME_SERVICE_SECRET": &secrets.RealtimeServiceSecret,
+		"STORAGE_SERVICE_SECRET":  &secrets.StorageServiceSecret,
+		"META_SERVICE_SECRET":     &secrets.MetaServiceSecret,
+	}
+}
+
+// drawSecret draws one secret of kind from random.
+func drawSecret(random io.Reader, kind secretKind) (string, error) {
+	size := 48
+	if kind == password {
+		size = 24
+	}
 	value := make([]byte, size)
 	if _, err := io.ReadFull(random, value); err != nil {
-		return nil, fmt.Errorf("generate secret: %w", err)
+		return "", fmt.Errorf("generate secret: %w", err)
 	}
-	return value, nil
-}
-
-// drawPassword returns a database password in hex: passwords are written into database URLs.
-func drawPassword(random io.Reader) (string, error) {
-	value, err := draw(random, 24)
-	if err != nil {
-		return "", err
+	if kind == password {
+		return hex.EncodeToString(value), nil
 	}
-	return hex.EncodeToString(value), nil
+	return base64.RawURLEncoding.EncodeToString(value), nil
 }
 
 // NewSecrets draws fresh secrets from random, crypto/rand.Reader in production.
 func NewSecrets(random io.Reader) (Secrets, error) {
 	secrets := Secrets{}
 	values := secrets.byName()
-	for _, name := range passwordNames {
-		password, err := drawPassword(random)
+	for _, spec := range secretSpecs {
+		value, err := drawSecret(random, spec.kind)
 		if err != nil {
 			return Secrets{}, err
 		}
-		*values[name] = password
-	}
-	for _, name := range []string{"JWT_SECRET", "ANON_KEY", "SERVICE_ROLE_KEY"} {
-		value, err := draw(random, 48)
-		if err != nil {
-			return Secrets{}, err
-		}
-		// URL-safe: the anon key travels in the realtime WebSocket's query string.
-		*values[name] = base64.RawURLEncoding.EncodeToString(value)
+		*values[spec.name] = value
 	}
 	return secrets, nil
 }
 
-// databasePasswordNames are the passwords of the services' database users. Projects created
-// before these users have none in baseveo/.env: CompleteSecrets adds them.
-var databasePasswordNames = []string{"API_DB_PASSWORD", "AUTH_DB_PASSWORD", "REALTIME_DB_PASSWORD"}
-
-var passwordNames = append([]string{"POSTGRES_PASSWORD"}, databasePasswordNames...)
-
-// secretNames is the order of baseveo/.env.
-var secretNames = append(append([]string{}, passwordNames...), "JWT_SECRET", "ANON_KEY", "SERVICE_ROLE_KEY")
-
-func (secrets *Secrets) byName() map[string]*string {
-	return map[string]*string{
-		"POSTGRES_PASSWORD":    &secrets.PostgresPassword,
-		"API_DB_PASSWORD":      &secrets.APIDatabasePassword,
-		"AUTH_DB_PASSWORD":     &secrets.AuthDatabasePassword,
-		"REALTIME_DB_PASSWORD": &secrets.RealtimeDatabasePassword,
-		"JWT_SECRET":           &secrets.JWTSecret,
-		"ANON_KEY":             &secrets.AnonKey,
-		"SERVICE_ROLE_KEY":     &secrets.ServiceRoleKey,
-	}
-}
-
-// CompleteSecrets draws the database passwords that secrets lack, for a project created before
-// the services had their own database users. It returns the completed secrets and the names it
-// drew, empty when nothing was missing. The other secrets never change: a running stack
-// depends on them.
+// CompleteSecrets draws the secrets that a project created by an older CLI lacks: the database
+// users' passwords and the gateway's service secrets. It returns the completed secrets and the
+// names it drew, empty when nothing was missing. The other secrets never change: a running
+// stack depends on them.
 func CompleteSecrets(secrets Secrets, random io.Reader) (Secrets, []string, error) {
 	values := secrets.byName()
 	var added []string
-	for _, name := range databasePasswordNames {
-		if *values[name] != "" {
+	for _, spec := range secretSpecs {
+		if !spec.addedLater || *values[spec.name] != "" {
 			continue
 		}
-		password, err := drawPassword(random)
+		value, err := drawSecret(random, spec.kind)
 		if err != nil {
 			return Secrets{}, nil, err
 		}
-		*values[name] = password
-		added = append(added, name)
+		*values[spec.name] = value
+		added = append(added, spec.name)
 	}
 	return secrets, added, nil
 }
@@ -240,7 +268,7 @@ func CompleteSecrets(secrets Secrets, random io.Reader) (Secrets, []string, erro
 func EncodeAddedSecrets(secrets Secrets, names []string) []byte {
 	var buffer bytes.Buffer
 	// The blank line also ends a last line written without its newline.
-	buffer.WriteString("\n# Passwords of the database users the services connect as, added by baseveo.\n")
+	buffer.WriteString("\n# Secrets of a newer local stack, added by baseveo.\n")
 	values := secrets.byName()
 	for _, name := range names {
 		fmt.Fprintf(&buffer, "%s=%s\n", name, *values[name])
@@ -253,14 +281,14 @@ func EncodeSecrets(secrets Secrets) []byte {
 	var buffer bytes.Buffer
 	buffer.WriteString("# Local secrets of this Baseveo project. Never commit this file.\n")
 	values := secrets.byName()
-	for _, name := range secretNames {
-		fmt.Fprintf(&buffer, "%s=%s\n", name, *values[name])
+	for _, spec := range secretSpecs {
+		fmt.Fprintf(&buffer, "%s=%s\n", spec.name, *values[spec.name])
 	}
 	return buffer.Bytes()
 }
 
-// ParseSecrets reads an env file written by EncodeSecrets. The database passwords may be
-// missing, in a project created before them: see CompleteSecrets.
+// ParseSecrets reads an env file written by EncodeSecrets. Secrets added after the first CLI
+// release may be missing, in an older project: see CompleteSecrets.
 func ParseSecrets(data []byte) (Secrets, error) {
 	var secrets Secrets
 	values := secrets.byName()
@@ -278,9 +306,9 @@ func ParseSecrets(data []byte) (Secrets, error) {
 	if err := scanner.Err(); err != nil {
 		return Secrets{}, fmt.Errorf("read baseveo/.env: %w", err)
 	}
-	for _, name := range secretNames {
-		if *values[name] == "" && !slices.Contains(databasePasswordNames, name) {
-			return Secrets{}, fmt.Errorf("baseveo/.env has no %s", name)
+	for _, spec := range secretSpecs {
+		if *values[spec.name] == "" && !spec.addedLater {
+			return Secrets{}, fmt.Errorf("baseveo/.env has no %s", spec.name)
 		}
 	}
 	return secrets, nil

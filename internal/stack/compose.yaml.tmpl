@@ -39,6 +39,13 @@ services:
       ANON_KEY: ${ANON_KEY:?missing in baseveo/.env}
       SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY:?missing in baseveo/.env}
       CORS_ALLOWED_ORIGINS: "*"
+      # One secret per service: the gateway sends each service its own, and a service only
+      # knows its own, so a compromised service cannot call another one.
+      AUTH_SERVICE_SECRET: ${AUTH_SERVICE_SECRET:?missing in baseveo/.env}
+      REST_SERVICE_SECRET: ${REST_SERVICE_SECRET:?missing in baseveo/.env}
+      REALTIME_SERVICE_SECRET: ${REALTIME_SERVICE_SECRET:?missing in baseveo/.env}
+      STORAGE_SERVICE_SECRET: ${STORAGE_SERVICE_SECRET:?missing in baseveo/.env}
+      META_SERVICE_SECRET: ${META_SERVICE_SECRET:?missing in baseveo/.env}
     ports:
       - "127.0.0.1:{{.APIPort}}:8000"
     depends_on:
@@ -52,6 +59,8 @@ services:
 {{.Image "auth"}}
     environment:
       PORT: "8001"
+      # Requests without it are refused, whatever identity headers they carry.
+      GATEWAY_SECRET: ${AUTH_SERVICE_SECRET:?missing in baseveo/.env}
       # Owns the auth schema only.
       DATABASE_URL: postgres://baseveo_auth:${AUTH_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       JWT_SECRET: ${JWT_SECRET}
@@ -63,6 +72,8 @@ services:
 {{.Image "rest"}}
     environment:
       PORT: "8002"
+      # Requests without it are refused, whatever identity headers they carry.
+      GATEWAY_SECRET: ${REST_SERVICE_SECRET:?missing in baseveo/.env}
       # Owner of the database and member of anon, authenticated and service_role, which
       # 10-baseveo-users.sh creates.
       DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
@@ -75,6 +86,8 @@ services:
 {{.Image "realtime"}}
     environment:
       PORT: "8003"
+      # Requests without it are refused, whatever identity headers they carry.
+      GATEWAY_SECRET: ${REALTIME_SERVICE_SECRET:?missing in baseveo/.env}
       # Acts as baseveo_api, with the REPLICATION attribute that baseveo_api does not have.
       DATABASE_URL: postgres://baseveo_realtime:${REALTIME_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       JWT_SECRET: ${JWT_SECRET}
@@ -87,6 +100,8 @@ services:
 {{.Image "storage"}}
     environment:
       PORT: "8004"
+      # Requests without it are refused, whatever identity headers they carry.
+      GATEWAY_SECRET: ${STORAGE_SERVICE_SECRET:?missing in baseveo/.env}
       DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       STORAGE_PATH: /data
     volumes:
@@ -99,6 +114,8 @@ services:
 {{.Image "meta"}}
     environment:
       PORT: "8005"
+      # Requests without it are refused, whatever identity headers they carry.
+      GATEWAY_SECRET: ${META_SERVICE_SECRET:?missing in baseveo/.env}
       # Studio's SQL editor runs as this user: the service_role key gives full control of the
       # database's own data, but not of the auth schema, the server's files or its programs.
       DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable

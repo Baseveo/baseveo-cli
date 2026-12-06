@@ -72,7 +72,7 @@ func TestCompletingAnOlderSecretsFileKeepsItsLinesAndLoadsBack(t *testing.T) {
 	completed, added, err := project.CompleteSecretsFile(root, secrets, predictable())
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"API_DB_PASSWORD", "AUTH_DB_PASSWORD", "REALTIME_DB_PASSWORD"}, added)
+	assert.Equal(t, addedLater, added)
 	content, err := os.ReadFile(path) //nolint:gosec // a temporary test folder
 	require.NoError(t, err)
 	assert.True(t, bytes.HasPrefix(content, older))

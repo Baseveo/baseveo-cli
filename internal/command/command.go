@@ -126,7 +126,7 @@ func (cli *cli) initCommand() *cobra.Command {
 	return command
 }
 
-// load reads the project and adds the database passwords that an older baseveo/.env lacks.
+// load reads the project and adds the secrets that an older baseveo/.env lacks.
 func (cli *cli) load() (project.Config, project.Secrets, *stack.Stack, error) {
 	config, secrets, err := project.Load(cli.root)
 	if err != nil {
@@ -137,7 +137,7 @@ func (cli *cli) load() (project.Config, project.Secrets, *stack.Stack, error) {
 		return project.Config{}, project.Secrets{}, nil, err
 	}
 	if len(added) > 0 {
-		cli.printf("Added %s to %s. baseveo start creates these database users.\n", strings.Join(added, ", "), project.SecretsFile)
+		cli.printf("Added %s to %s, for the stack of this CLI version.\n", strings.Join(added, ", "), project.SecretsFile)
 	}
 	return config, secrets, stack.New(cli.root, config, cli.environment.Docker), nil
 }

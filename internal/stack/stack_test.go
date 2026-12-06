@@ -114,6 +114,48 @@ func TestNoServiceGetsTheSuperuserPassword(t *testing.T) {
 	}
 }
 
+func TestTheGatewayGetsEveryServiceSecret(t *testing.T) {
+	gateway := render(t, stack.Images{Tag: "latest"}).Services["gateway"]
+
+	for _, name := range []string{"AUTH", "REST", "REALTIME", "STORAGE", "META"} {
+		variable := name + "_SERVICE_SECRET"
+		assert.Equal(t, "${"+variable+":?missing in baseveo/.env}", gateway.Environment[variable])
+	}
+}
+
+func TestEachServiceGetsOnlyItsOwnGatewaySecret(t *testing.T) {
+	tests := []struct {
+		service string
+		want    string
+	}{
+		{service: "auth", want: "AUTH_SERVICE_SECRET"},
+		{service: "rest", want: "REST_SERVICE_SECRET"},
+		{service: "realtime", want: "REALTIME_SERVICE_SECRET"},
+		{service: "storage", want: "STORAGE_SERVICE_SECRET"},
+		{service: "meta", want: "META_SERVICE_SECRET"},
+	}
+	parsed := render(t, stack.Images{Tag: "latest"})
+	for _, test := range tests {
+		t.Run(test.service, func(t *testing.T) {
+			environment := parsed.Services[test.service].Environment
+
+			assert.Equal(t, "${"+test.want+":?missing in baseveo/.env}", environment["GATEWAY_SECRET"])
+			assert.Len(t, secretsIn(environment), 1)
+		})
+	}
+}
+
+// secretsIn lists the service secrets an environment refers to, whatever the variable.
+func secretsIn(environment map[string]string) []string {
+	var found []string
+	for _, value := range environment {
+		if strings.Contains(value, "_SERVICE_SECRET") {
+			found = append(found, value)
+		}
+	}
+	return found
+}
+
 func TestPostgresGetsThePasswordsTheUsersScriptRequires(t *testing.T) {
 	postgres := render(t, stack.Images{Tag: "latest"}).Services["postgres"]
 
