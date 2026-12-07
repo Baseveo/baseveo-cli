@@ -3,7 +3,7 @@ module github.com/baseveo/baseveo-cli
 go 1.27.0
 
 require (
-	github.com/baseveo/baseveo-go v0.5.0
+	github.com/baseveo/baseveo-go v0.9.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
