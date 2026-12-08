@@ -1,57 +1,57 @@
 # baseveo-cli
 
-CLI développeur de Baseveo (`baseveo`) : initialiser un projet, lancer sa pile en local, écrire et appliquer ses migrations, générer les schémas zod de ses tables pour le SDK.
+Baseveo's developer CLI (`baseveo`): initialize a project, run its stack locally, write and apply its migrations, generate zod schemas of its tables for the SDK.
 
-Fait partie de Baseveo, une plateforme backend-as-a-service open source. Vue d'ensemble : `baseveo-docs/architecture.md`.
+Part of Baseveo, an open source backend-as-a-service platform. Overview: `baseveo-docs/architecture.md`.
 
-## Démarrer un projet
+## Starting a project
 
-Prérequis : Docker avec le plugin compose.
+Prerequisite: Docker with the compose plugin.
 
 ```bash
-cd mon-app
-baseveo init      # crée baseveo/ : config.yaml, .env (secrets générés), migrations/
-baseveo start     # lance la pile du projet et affiche son URL et ses clés
+cd my-app
+baseveo init      # creates baseveo/: config.yaml, .env (generated secrets), migrations/
+baseveo start     # runs the project's stack and prints its URL and keys
 ```
 
-`init` écrit :
+`init` writes:
 
-- `baseveo/config.yaml`, à committer : identifiant du projet, ports locaux (API 54400, Postgres 54401), schéma exposé (`public`) et, sous `auth`, `anonymous_sign_in` (`false` par défaut ; `true` ouvre la connexion anonyme, décision 0023) ;
-- `baseveo/.env`, en `0600` et ignoré par git : mots de passe Postgres, paire de clés qui signe les jetons d'accès (`JWT_SIGNING_KEY`, pour auth seul, et `JWT_PUBLIC_KEYS`, pour auth, gateway et realtime, voir la décision 0015), clés `anon` et `service_role`, secrets du gateway envers chaque service, clé `MFA_ENCRYPTION_KEY` qui chiffre les seconds facteurs (pour auth seul), tous tirés au hasard pour ce projet ;
-- `baseveo/.gitignore` et `baseveo/migrations/`.
+- `baseveo/config.yaml`, to commit: project identifier, local ports (API 54400, Postgres 54401), exposed schema (`public`) and, under `auth`, `anonymous_sign_in` (`false` by default; `true` turns on anonymous sign-in, decision 0023);
+- `baseveo/.env`, mode `0600` and ignored by git: Postgres passwords, the key pair that signs access tokens (`JWT_SIGNING_KEY`, for auth only, and `JWT_PUBLIC_KEYS`, for auth, gateway and realtime, see decision 0015), `anon` and `service_role` keys, the gateway's secrets for each service, the `MFA_ENCRYPTION_KEY` that encrypts second factors (for auth only), all drawn at random for this project;
+- `baseveo/.gitignore` and `baseveo/migrations/`.
 
-Aucun service ne se connecte à Postgres en superutilisateur. `start` lance d'abord Postgres, puis le script `10-baseveo-users.sh` (le même que `baseveo-infra`), qui crée les rôles `anon`, `authenticated` et `service_role` et trois utilisateurs :
+No service connects to Postgres as a superuser. `start` first runs Postgres, then the `10-baseveo-users.sh` script (the same as in `baseveo-infra`), which creates the `anon`, `authenticated` and `service_role` roles and three users:
 
-- `baseveo_api` (rest, storage, meta, ainsi que `db push` et `gen types`) : propriétaire de la base. L'éditeur SQL de Studio agit avec cet utilisateur : il ne lit ni le schéma `auth`, ni les fichiers du serveur, et ne lance aucun programme ;
-- `baseveo_auth` (auth) : propriétaire du seul schéma `auth` ;
-- `baseveo_realtime` (realtime) : agit en `baseveo_api`, avec en plus l'attribut `REPLICATION`.
+- `baseveo_api` (rest, storage, meta, as well as `db push` and `gen types`): owner of the database. Studio's SQL editor acts as this user: it reads neither the `auth` schema nor the server's files, and runs no programs;
+- `baseveo_auth` (auth): owner of the `auth` schema only;
+- `baseveo_realtime` (realtime): acts as `baseveo_api`, with the additional `REPLICATION` attribute.
 
-Le superutilisateur `baseveo` (`POSTGRES_PASSWORD`) ne sert qu'à ce script. Le script est relancé à chaque `start` : sur un projet créé avant ces utilisateurs, `start` les crée et leur transfère les objets du superutilisateur. Les mots de passe de `baseveo/.env` sont aussi réappliqués à chaque `start`.
+The `baseveo` superuser (`POSTGRES_PASSWORD`) is only used by this script. The script runs again on every `start`: on a project created before these users existed, `start` creates them and transfers the superuser's objects to them. The passwords in `baseveo/.env` are also reapplied on every `start`.
 
-Chaque service n'accepte que les requêtes qui portent son propre secret, que seul le gateway lui envoie (`AUTH_SERVICE_SECRET`, `REST_SERVICE_SECRET`, `REALTIME_SERVICE_SECRET`, `STORAGE_SERVICE_SECRET`, `META_SERVICE_SECRET`) : un en-tête d'identité forgé envoyé directement à un service reçoit 401.
+Each service only accepts requests that carry its own secret, which only the gateway sends it (`AUTH_SERVICE_SECRET`, `REST_SERVICE_SECRET`, `REALTIME_SERVICE_SECRET`, `STORAGE_SERVICE_SECRET`, `META_SERVICE_SECRET`): a forged identity header sent directly to a service gets 401.
 
-Sur un projet créé par une version plus ancienne du CLI, toute commande ajoute à la fin de `baseveo/.env` les secrets qui manquent à la pile actuelle, sans toucher aux autres lignes. Un projet créé avant la décision 0015 reçoit ainsi une paire de clés de signature ; sa ligne `JWT_SECRET` ne sert plus et peut être supprimée. Les jetons d'accès déjà émis sont refusés : il faut se reconnecter.
+On a project created by an older version of the CLI, any command appends to `baseveo/.env` the secrets the current stack is missing, without touching the other lines. A project created before decision 0015 thus gets a signing key pair; its `JWT_SECRET` line is no longer used and can be removed. Access tokens already issued are refused: users have to sign in again.
 
-Chaque projet a sa propre pile Docker (`baseveo-<project_id>`) : plusieurs projets tournent côte à côte s'ils ont des ports différents. Seuls le gateway et Postgres sont publiés, sur `127.0.0.1` seulement. En local, le gateway accepte toutes les origines CORS : chaque appel doit quand même porter la clé du projet.
+Each project has its own Docker stack (`baseveo-<project_id>`): several projects run side by side if they have different ports. Only the gateway and Postgres are published, on `127.0.0.1` only. Locally, the gateway accepts every CORS origin: each call must still carry the project's key.
 
-## Commandes
+## Commands
 
-| Commande | Rôle |
+| Command | Role |
 | --- | --- |
-| `baseveo init [--project-id id]` | Crée `baseveo/` ; l'identifiant vient du nom du dossier par défaut |
-| `baseveo start [--source dossier]` | Lance la pile et attend qu'elle tourne |
-| `baseveo stop` | Arrête la pile en gardant ses données |
-| `baseveo status` | État des conteneurs, URL et clés |
-| `baseveo migration new <nom>` | Crée `baseveo/migrations/<date UTC>_<nom>.sql` |
-| `baseveo db push` | Applique les migrations en attente, toutes dans une transaction |
-| `baseveo db reset [--yes] [--source dossier]` | Supprime lignes, utilisateurs et fichiers, relance la pile et applique toutes les migrations |
-| `baseveo gen types [-o fichier]` | Écrit un schéma zod et un type par table et vue du schéma exposé |
+| `baseveo init [--project-id id]` | Creates `baseveo/`; the identifier comes from the folder name by default |
+| `baseveo start [--source folder]` | Runs the stack and waits until it is up |
+| `baseveo stop` | Stops the stack, keeping its data |
+| `baseveo status` | Container status, URL and keys |
+| `baseveo migration new <name>` | Creates `baseveo/migrations/<UTC date>_<name>.sql` |
+| `baseveo db push` | Applies pending migrations, all in one transaction |
+| `baseveo db reset [--yes] [--source folder]` | Deletes rows, users and files, restarts the stack and applies all migrations |
+| `baseveo gen types [-o file]` | Writes a zod schema and a type per table and view of the exposed schema |
 
-`--workdir dossier` choisit la racine du projet, le dossier courant par défaut.
+`--workdir folder` chooses the project root, the current folder by default.
 
-Les migrations appliquées sont notées dans `baseveo_migrations.schema_migrations`, à part de celles des services. Un nom sans schéma (`CREATE TABLE todos`) va dans le schéma exposé de `config.yaml`. Une migration déjà appliquée ne doit plus être modifiée : en écrire une nouvelle.
+Applied migrations are recorded in `baseveo_migrations.schema_migrations`, separately from the services' migrations. A name without a schema (`CREATE TABLE todos`) goes into the exposed schema from `config.yaml`. A migration that was already applied must not be changed: write a new one.
 
-## Types pour le SDK
+## Types for the SDK
 
 ```bash
 baseveo gen types -o src/database.ts
@@ -60,46 +60,46 @@ baseveo gen types -o src/database.ts
 ```ts
 import { todosRow } from './database';
 
-const { data } = await baseveo.from('todos', todosRow).select(); // data : TodosRow[]
+const { data } = await baseveo.from('todos', todosRow).select(); // data: TodosRow[]
 ```
 
-Les entiers et `numeric` deviennent des nombres, `bool` des booléens, `json` et `jsonb` du JSON, les enums des `z.enum`, et tout le reste (dates, UUID, texte) des chaînes. Les colonnes des vues sont toujours nullables : Postgres ne garde pas leur `NOT NULL`.
+Integers and `numeric` become numbers, `bool` booleans, `json` and `jsonb` JSON, enums `z.enum`, and everything else (dates, UUIDs, text) strings. View columns are always nullable: Postgres does not keep their `NOT NULL`.
 
-Chaque fonction appelable par `/rest/v1/rpc` donne une définition `{ name, arguments, returns }` pour `baseveo.rpc` :
+Each function callable through `/rest/v1/rpc` gives a `{ name, arguments, returns }` definition for `baseveo.rpc`:
 
 ```ts
 import { addTodoFunction } from './database';
 
-const { data } = await baseveo.rpc(addTodoFunction, { title: 'lait' }); // data : TodosRow
+const { data } = await baseveo.rpc(addTodoFunction, { title: 'milk' }); // data: TodosRow
 ```
 
-Les arguments avec une valeur par défaut sont facultatifs. Le résultat est un tableau pour une fonction `SETOF` ou `TABLE`, `null` pour `void`, le schéma de la table pour un type ligne, un objet pour des paramètres `OUT`, et une valeur nullable sinon ; un `record` sans colonnes déclarées ou un type composite autre qu'une table donne `z.unknown()`. Les versions d'une fonction surchargée partagent une définition, avec des unions. Les fonctions que rest ne peut pas appeler (variadiques, arguments sans nom, procédures) sont ignorées.
+Arguments with a default value are optional. The result is an array for a `SETOF` or `TABLE` function, `null` for `void`, the table's schema for a row type, an object for `OUT` parameters, and a nullable value otherwise; a `record` without declared columns or a composite type other than a table gives `z.unknown()`. The versions of an overloaded function share one definition, with unions. Functions rest cannot call (variadic, unnamed arguments, procedures) are skipped.
 
-## Installer
+## Installing
 
-Binaires pour macOS, Linux et Windows (amd64, arm64) dans les releases GitHub de `baseveo-cli`, avec leurs sommes SHA-256 dans `SHA256SUMS`.
+Binaries for macOS, Linux and Windows (amd64, arm64) in the `baseveo-cli` GitHub releases, with their SHA-256 sums in `SHA256SUMS`.
 
-## Images des services
+## Service images
 
-`start` utilise les images `ghcr.io/baseveo/baseveo-<service>`, à la version du CLI (`latest` pour un CLI de développement). Tant que les repos sont privés, les images le sont aussi : `docker login ghcr.io` avec un jeton GitHub qui a `read:packages`.
+`start` uses the `ghcr.io/baseveo/baseveo-<service>` images, at the CLI's version (`latest` for a development CLI). As long as the repos are private, so are the images: `docker login ghcr.io` with a GitHub token that has `read:packages`.
 
-Pour lancer les services d'un dossier de sources au lieu des images publiées, `--source` les construit depuis un dossier qui contient les repos `baseveo-gateway`, `baseveo-auth`, `baseveo-rest`, `baseveo-realtime`, `baseveo-storage` et `baseveo-meta` :
+To run the services from a source folder instead of the published images, `--source` builds them from a folder that contains the `baseveo-gateway`, `baseveo-auth`, `baseveo-rest`, `baseveo-realtime`, `baseveo-storage` and `baseveo-meta` repos:
 
 ```bash
 baseveo start --source ~/code/baseveo
 ```
 
-## Projets cloud
+## Cloud projects
 
-L'offre cloud n'existe pas encore. `db push` et `gen types` ciblent la pile locale ; `baseveo login` et `baseveo link` ajouteront un projet cloud comme autre cible, sans changer les autres commandes (décision 0008).
+The cloud offering does not exist yet. `db push` and `gen types` target the local stack; `baseveo login` and `baseveo link` will add a cloud project as another target, without changing the other commands (decision 0008).
 
-## Développer le CLI
+## Developing the CLI
 
 ```bash
 make check
 ```
 
-Tests d'intégration (fichiers dans des dossiers temporaires, catalogue et migrations sur un Postgres jetable) :
+Integration tests (files in temporary folders, catalog and migrations on a throwaway Postgres):
 
 ```bash
 docker run -d --rm --name baseveo-cli-test-db -e POSTGRES_PASSWORD=test -p 127.0.0.1:55472:5432 postgres:18
@@ -107,6 +107,6 @@ BASEVEO_CLI_TEST_DATABASE_URL='postgres://postgres:test@127.0.0.1:55472/postgres
 docker stop baseveo-cli-test-db
 ```
 
-## Licence
+## License
 
-Apache-2.0, voir `LICENSE`. Contributions signées avec `git commit -s` (DCO), voir `baseveo-docs/CONTRIBUTING.md`.
+Apache-2.0, see `LICENSE`. Contributions are signed off with `git commit -s` (DCO), see `baseveo-docs/CONTRIBUTING.md`.
