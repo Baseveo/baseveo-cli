@@ -1,37 +1,37 @@
 # baseveo-cli
 
-CLI Go de Baseveo (`baseveo`). Commandes et usage dans `README.md`.
+Baseveo's Go CLI (`baseveo`). Commands and usage in `README.md`.
 
-## Commandes
+## Commands
 
-- `make test` : tests unitaires (`go test -race ./...`), sans Docker, base, disque ni réseau
-- `make test-integration` : fichiers dans des dossiers temporaires, catalogue et migrations sur un Postgres jetable (`BASEVEO_CLI_TEST_DATABASE_URL`, en superutilisateur)
-- `make lint`, `make check` (lint, tests unitaires, compilation)
-- `make release VERSION=vX.Y.Z` : binaires de toutes les plateformes dans `dist/vX.Y.Z/`, avec `SHA256SUMS`
-- Release (`.github/workflows/release.yml`, à chaque tag `v*.*.*`) : tests, binaires, release GitHub ; voir `baseveo-docs/releasing.md`
-- CI (`.github/workflows/check.yml`, à chaque push sur `main` et pull request) : lint, `make test build`, puis `make test-integration` sur un Postgres 18 jetable
+- `make test`: unit tests (`go test -race ./...`), without Docker, database, disk or network
+- `make test-integration`: files in temporary folders, catalog and migrations on a throwaway Postgres (`BASEVEO_CLI_TEST_DATABASE_URL`, as a superuser)
+- `make lint`, `make check` (lint, unit tests, build)
+- `make release VERSION=vX.Y.Z`: binaries for every platform in `dist/vX.Y.Z/`, with `SHA256SUMS`
+- Release (`.github/workflows/release.yml`, on every `v*.*.*` tag): tests, binaries, GitHub release; see `baseveo-docs/releasing.md`
+- CI (`.github/workflows/check.yml`, on every push to `main` and every pull request): lint, `make test build`, then `make test-integration` on a throwaway Postgres 18
 
 ## Structure
 
-- `cmd/baseveo/main.go` ne fait que câbler l'environnement réel (`command.Environment`) ; la version est injectée à la release : `-ldflags "-X main.version=..."`.
-- `internal/command` : arbre cobra, une fonction par commande ; tout ce qui sort du processus passe par `Environment` (sorties, Docker, horloge, hasard).
-- `internal/project` : `baseveo/config.yaml`, `baseveo/.env`, fichiers créés par `init`. Partie pure testée en unitaire, lecture et écriture des fichiers dans `files.go`.
-- `internal/stack` : modèle Compose embarqué (`compose.yaml.tmpl`), interface `Docker`, `ExecDocker` qui lance la vraie commande.
-- `internal/migration` : noms des migrations, migrations en attente, application avec `baseveo-go/migrate` (schéma `baseveo_migrations`).
-- `internal/typegen` : lecture du catalogue et rendu des schémas zod, tables et vues (`typegen.go`) et fonctions appelables (`functions.go`, mêmes exclusions que `baseveo-rest`).
+- `cmd/baseveo/main.go` only wires the real environment (`command.Environment`); the version is injected at release: `-ldflags "-X main.version=..."`.
+- `internal/command`: cobra tree, one function per command; everything that leaves the process goes through `Environment` (output, Docker, clock, randomness).
+- `internal/project`: `baseveo/config.yaml`, `baseveo/.env`, files created by `init`. Pure part unit-tested, file reading and writing in `files.go`.
+- `internal/stack`: embedded Compose template (`compose.yaml.tmpl`), `Docker` interface, `ExecDocker` that runs the real command.
+- `internal/migration`: migration names, pending migrations, applying them with `baseveo-go/migrate` (`baseveo_migrations` schema).
+- `internal/typegen`: reading the catalog and rendering zod schemas, tables and views (`typegen.go`) and callable functions (`functions.go`, same exclusions as `baseveo-rest`).
 
-## Règles à ne pas casser
+## Rules not to break
 
-- `baseveo/.env` est écrit en `0600` et ignoré par git ; `init` refuse d'écraser un projet existant, pour ne jamais changer les secrets d'une pile qui tourne.
-- La pile locale ne publie que le gateway et Postgres, sur `127.0.0.1` seulement.
-- `db reset` demande `yes` (ou `--yes`) avant de supprimer quoi que ce soit.
-- Toute connexion à la base passe par `project.PoolConfig`, qui fixe `search_path` au schéma exposé : sinon `"$user"` peut envoyer les tables sans schéma hors de portée de l'API (le superutilisateur `baseveo` porte le nom du schéma interne `baseveo`).
-- Aucun service ni commande du CLI ne se connecte en superutilisateur : services avec `baseveo_api`, `baseveo_auth` ou `baseveo_realtime`, `db push` et `gen types` avec `baseveo_api`. Le superutilisateur ne sert qu'à `10-baseveo-users.sh`, que `start` relance à chaque fois.
-- Aucune commande cloud tant que l'API du cloud n'existe pas : pas de simulation (décision 0008).
+- `baseveo/.env` is written with mode `0600` and ignored by git; `init` refuses to overwrite an existing project, so the secrets of a running stack never change.
+- The local stack only publishes the gateway and Postgres, on `127.0.0.1` only.
+- `db reset` asks for `yes` (or `--yes`) before deleting anything.
+- Every database connection goes through `project.PoolConfig`, which sets `search_path` to the exposed schema: otherwise `"$user"` can send tables without a schema out of the API's reach (the `baseveo` superuser has the same name as the internal `baseveo` schema).
+- No service or CLI command connects as a superuser: services use `baseveo_api`, `baseveo_auth` or `baseveo_realtime`, `db push` and `gen types` use `baseveo_api`. The superuser is only used by `10-baseveo-users.sh`, which `start` runs every time.
+- No cloud command as long as the cloud API does not exist: no faking (decision 0008).
 
 ## Conventions
 
-- Imports groupés stdlib, externes, puis `github.com/baseveo`. Tests table-driven avec testify, Arrange-Act-Assert.
-- Le modèle Compose suit `baseveo-infra/compose/docker-compose.yml` : un changement de variable d'un service se reporte dans les deux.
-- `internal/stack/10-baseveo-users.sh` est une copie de `baseveo-infra/compose/postgres/initdb/10-baseveo-users.sh` : les deux restent identiques (`cmp` les compare).
-- `github.com/baseveo/baseveo-go` est vendorisé dans `vendor/` : après un nouveau tag, `go get github.com/baseveo/baseveo-go@<tag> && go mod tidy && go mod vendor`.
+- Imports grouped as stdlib, external, then `github.com/baseveo`. Table-driven tests with testify, Arrange-Act-Assert.
+- The Compose template follows `baseveo-infra/compose/docker-compose.yml`: a change to a service's variable goes into both.
+- `internal/stack/10-baseveo-users.sh` is a copy of `baseveo-infra/compose/postgres/initdb/10-baseveo-users.sh`: the two stay identical (`cmp` compares them).
+- `github.com/baseveo/baseveo-go` is vendored in `vendor/`: after a new tag, `go get github.com/baseveo/baseveo-go@<tag> && go mod tidy && go mod vendor`.
