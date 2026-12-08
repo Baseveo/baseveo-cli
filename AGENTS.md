@@ -8,8 +8,9 @@ Baseveo's Go CLI (`baseveo`). Commands and usage in `README.md`.
 - `make test-integration`: files in temporary folders, catalog and migrations on a throwaway Postgres (`BASEVEO_CLI_TEST_DATABASE_URL`, as a superuser)
 - `make lint`, `make check` (lint, unit tests, build)
 - `make release VERSION=vX.Y.Z`: binaries for every platform in `dist/vX.Y.Z/`, with `SHA256SUMS`
-- Release (`.github/workflows/release.yml`, on every `v*.*.*` tag): tests, binaries, GitHub release; see `baseveo-docs/releasing.md`
+- Release (`.github/workflows/release.yml`, on every `v*.*.*` tag): tests, binaries, GitHub release
 - CI (`.github/workflows/check.yml`, on every push to `main` and every pull request): lint, `make test build`, then `make test-integration` on a throwaway Postgres 18
+- DCO (`.github/workflows/dco.yml`, on every pull request): fails if a commit is not signed off by its own author; rules in `CONTRIBUTING.md` of `Baseveo/.github`
 
 ## Structure
 

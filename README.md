@@ -2,7 +2,7 @@
 
 Baseveo's developer CLI (`baseveo`): initialize a project, run its stack locally, write and apply its migrations, generate zod schemas of its tables for the SDK.
 
-Part of Baseveo, an open source backend-as-a-service platform. Overview: `baseveo-docs/architecture.md`.
+Part of [Baseveo](https://github.com/Baseveo), an open source backend-as-a-service platform.
 
 ## Starting a project
 
@@ -16,8 +16,8 @@ baseveo start     # runs the project's stack and prints its URL and keys
 
 `init` writes:
 
-- `baseveo/config.yaml`, to commit: project identifier, local ports (API 54400, Postgres 54401), exposed schema (`public`) and, under `auth`, `anonymous_sign_in` (`false` by default; `true` turns on anonymous sign-in, decision 0023);
-- `baseveo/.env`, mode `0600` and ignored by git: Postgres passwords, the key pair that signs access tokens (`JWT_SIGNING_KEY`, for auth only, and `JWT_PUBLIC_KEYS`, for auth, gateway and realtime, see decision 0015), `anon` and `service_role` keys, the gateway's secrets for each service, the `MFA_ENCRYPTION_KEY` that encrypts second factors (for auth only), all drawn at random for this project;
+- `baseveo/config.yaml`, to commit: project identifier, local ports (API 54400, Postgres 54401), exposed schema (`public`) and, under `auth`, `anonymous_sign_in` (`false` by default; `true` turns on anonymous sign-in);
+- `baseveo/.env`, mode `0600` and ignored by git: Postgres passwords, the key pair that signs access tokens (`JWT_SIGNING_KEY`, for auth only, and `JWT_PUBLIC_KEYS`, for auth, gateway and realtime), `anon` and `service_role` keys, the gateway's secrets for each service, the `MFA_ENCRYPTION_KEY` that encrypts second factors (for auth only), all drawn at random for this project;
 - `baseveo/.gitignore` and `baseveo/migrations/`.
 
 No service connects to Postgres as a superuser. `start` first runs Postgres, then the `10-baseveo-users.sh` script (the same as in `baseveo-infra`), which creates the `anon`, `authenticated` and `service_role` roles and three users:
@@ -30,7 +30,7 @@ The `baseveo` superuser (`POSTGRES_PASSWORD`) is only used by this script. The s
 
 Each service only accepts requests that carry its own secret, which only the gateway sends it (`AUTH_SERVICE_SECRET`, `REST_SERVICE_SECRET`, `REALTIME_SERVICE_SECRET`, `STORAGE_SERVICE_SECRET`, `META_SERVICE_SECRET`): a forged identity header sent directly to a service gets 401.
 
-On a project created by an older version of the CLI, any command appends to `baseveo/.env` the secrets the current stack is missing, without touching the other lines. A project created before decision 0015 thus gets a signing key pair; its `JWT_SECRET` line is no longer used and can be removed. Access tokens already issued are refused: users have to sign in again.
+On a project created by an older version of the CLI, any command appends to `baseveo/.env` the secrets the current stack is missing, without touching the other lines. A project created when access tokens were still signed with `JWT_SECRET` thus gets a signing key pair; its `JWT_SECRET` line is no longer used and can be removed. Access tokens already issued are refused: users have to sign in again.
 
 Each project has its own Docker stack (`baseveo-<project_id>`): several projects run side by side if they have different ports. Only the gateway and Postgres are published, on `127.0.0.1` only. Locally, the gateway accepts every CORS origin: each call must still carry the project's key.
 
@@ -91,7 +91,7 @@ baseveo start --source ~/code/baseveo
 
 ## Cloud projects
 
-The cloud offering does not exist yet. `db push` and `gen types` target the local stack; `baseveo login` and `baseveo link` will add a cloud project as another target, without changing the other commands (decision 0008).
+The cloud offering does not exist yet. `db push` and `gen types` target the local stack; `baseveo login` and `baseveo link` will add a cloud project as another target, without changing the other commands.
 
 ## Developing the CLI
 
@@ -109,4 +109,4 @@ docker stop baseveo-cli-test-db
 
 ## License
 
-Apache-2.0, see `LICENSE`. Contributions are signed off with `git commit -s` (DCO), see `baseveo-docs/CONTRIBUTING.md`.
+Apache-2.0, see `LICENSE`. Contributions are signed off with `git commit -s` (DCO), see [CONTRIBUTING.md](https://github.com/Baseveo/.github/blob/main/CONTRIBUTING.md).
