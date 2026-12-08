@@ -54,6 +54,13 @@ type Config struct {
 	ProjectID string         `yaml:"project_id"`
 	API       APIConfig      `yaml:"api"`
 	Database  DatabaseConfig `yaml:"db"`
+	Auth      AuthConfig     `yaml:"auth"`
+}
+
+// AuthConfig configures the auth service of the local stack.
+type AuthConfig struct {
+	// AnonymousSignIn opens POST /auth/v1/anonymous (decision 0023); off by default.
+	AnonymousSignIn bool `yaml:"anonymous_sign_in"`
 }
 
 // APIConfig configures the gateway of the local stack.
@@ -164,6 +171,8 @@ type Secrets struct {
 	RealtimeServiceSecret string
 	StorageServiceSecret  string
 	MetaServiceSecret     string
+	// MFAEncryptionKey encrypts the TOTP secrets of second factors; only auth gets it (decision 0023).
+	MFAEncryptionKey string
 }
 
 // secretKind says how a secret is drawn.
@@ -180,6 +189,8 @@ const (
 	// publicKeys: the public half of JWT_SIGNING_KEY, drawn nothing of its own. Its spec comes
 	// right after the signing key's, so the two always match.
 	publicKeys
+	// encryptionKey: 32 random bytes in standard base64, an AES-256 key as auth reads it.
+	encryptionKey
 )
 
 type secretSpec struct {
@@ -207,6 +218,7 @@ var secretSpecs = []secretSpec{
 	{name: "REALTIME_SERVICE_SECRET", kind: key, addedLater: true},
 	{name: "STORAGE_SERVICE_SECRET", kind: key, addedLater: true},
 	{name: "META_SERVICE_SECRET", kind: key, addedLater: true},
+	{name: "MFA_ENCRYPTION_KEY", kind: encryptionKey, addedLater: true},
 }
 
 func (secrets *Secrets) byName() map[string]*string {
@@ -224,6 +236,7 @@ func (secrets *Secrets) byName() map[string]*string {
 		"REALTIME_SERVICE_SECRET": &secrets.RealtimeServiceSecret,
 		"STORAGE_SERVICE_SECRET":  &secrets.StorageServiceSecret,
 		"META_SERVICE_SECRET":     &secrets.MetaServiceSecret,
+		"MFA_ENCRYPTION_KEY":      &secrets.MFAEncryptionKey,
 	}
 }
 
@@ -243,6 +256,12 @@ func drawSecret(random io.Reader, kind secretKind, values map[string]*string) (s
 			return "", fmt.Errorf("derive JWT_PUBLIC_KEYS from JWT_SIGNING_KEY: %w", err)
 		}
 		return parsed.Public().Encode(), nil
+	case encryptionKey:
+		value := make([]byte, 32)
+		if _, err := io.ReadFull(random, value); err != nil {
+			return "", fmt.Errorf("generate secret: %w", err)
+		}
+		return base64.StdEncoding.EncodeToString(value), nil
 	}
 	size := 48
 	if kind == password {
@@ -272,8 +291,8 @@ func NewSecrets(random io.Reader) (Secrets, error) {
 	return secrets, nil
 }
 
-// CompleteSecrets draws the secrets that a project created by an older CLI lacks: the database
-// users' passwords and the gateway's service secrets. It returns the completed secrets and the
+// CompleteSecrets draws the secrets that a project created by an older CLI lacks, such as the
+// database users' passwords, the gateway's service secrets or the MFA key. It returns the completed secrets and the
 // names it drew, empty when nothing was missing. The other secrets never change: a running
 // stack depends on them.
 func CompleteSecrets(secrets Secrets, random io.Reader) (Secrets, []string, error) {

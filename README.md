@@ -16,8 +16,8 @@ baseveo start     # lance la pile du projet et affiche son URL et ses clés
 
 `init` écrit :
 
-- `baseveo/config.yaml`, à committer : identifiant du projet, ports locaux (API 54400, Postgres 54401) et schéma exposé (`public`) ;
-- `baseveo/.env`, en `0600` et ignoré par git : mots de passe Postgres, paire de clés qui signe les jetons d'accès (`JWT_SIGNING_KEY`, pour auth seul, et `JWT_PUBLIC_KEYS`, pour auth, gateway et realtime, voir la décision 0015), clés `anon` et `service_role`, secrets du gateway envers chaque service, tous tirés au hasard pour ce projet ;
+- `baseveo/config.yaml`, à committer : identifiant du projet, ports locaux (API 54400, Postgres 54401), schéma exposé (`public`) et, sous `auth`, `anonymous_sign_in` (`false` par défaut ; `true` ouvre la connexion anonyme, décision 0023) ;
+- `baseveo/.env`, en `0600` et ignoré par git : mots de passe Postgres, paire de clés qui signe les jetons d'accès (`JWT_SIGNING_KEY`, pour auth seul, et `JWT_PUBLIC_KEYS`, pour auth, gateway et realtime, voir la décision 0015), clés `anon` et `service_role`, secrets du gateway envers chaque service, clé `MFA_ENCRYPTION_KEY` qui chiffre les seconds facteurs (pour auth seul), tous tirés au hasard pour ce projet ;
 - `baseveo/.gitignore` et `baseveo/migrations/`.
 
 Aucun service ne se connecte à Postgres en superutilisateur. `start` lance d'abord Postgres, puis le script `10-baseveo-users.sh` (le même que `baseveo-infra`), qui crée les rôles `anon`, `authenticated` et `service_role` et trois utilisateurs :

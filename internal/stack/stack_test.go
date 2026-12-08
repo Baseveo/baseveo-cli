@@ -171,6 +171,33 @@ func TestOnlyAuthGetsTheTokenSigningKey(t *testing.T) {
 	assert.Equal(t, "${JWT_SIGNING_KEY:?missing in baseveo/.env}", parsed.Services["auth"].Environment["JWT_SIGNING_KEY"])
 }
 
+func TestOnlyAuthGetsTheMFAKey(t *testing.T) {
+	parsed := render(t, stack.Images{Tag: "latest"})
+
+	for name, service := range parsed.Services {
+		for variable, value := range service.Environment {
+			if name == "auth" && variable == "MFA_ENCRYPTION_KEY" {
+				continue
+			}
+			assert.NotContains(t, value, "MFA_ENCRYPTION_KEY", "%s %s", name, variable)
+		}
+	}
+	assert.Equal(t, "${MFA_ENCRYPTION_KEY:?missing in baseveo/.env}", parsed.Services["auth"].Environment["MFA_ENCRYPTION_KEY"])
+}
+
+func TestAnonymousSignInIsOffUnlessTheProjectTurnsItOn(t *testing.T) {
+	config := project.NewConfig("notes")
+	off, err := stack.ComposeFile(config, stack.Images{Tag: "latest"})
+	require.NoError(t, err)
+	config.Auth.AnonymousSignIn = true
+
+	on, err := stack.ComposeFile(config, stack.Images{Tag: "latest"})
+
+	require.NoError(t, err)
+	assert.Contains(t, string(off), `ANONYMOUS_SIGN_IN_ENABLED: "false"`)
+	assert.Contains(t, string(on), `ANONYMOUS_SIGN_IN_ENABLED: "true"`)
+}
+
 func TestTokenVerifyingServicesGetThePublicKeys(t *testing.T) {
 	parsed := render(t, stack.Images{Tag: "latest"})
 

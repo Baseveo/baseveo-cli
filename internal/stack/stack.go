@@ -60,7 +60,9 @@ type composeValues struct {
 	APIPort      int
 	DatabasePort int
 	Schema       string
-	images       Images
+	// AnonymousSignIn is auth's ANONYMOUS_SIGN_IN_ENABLED.
+	AnonymousSignIn bool
+	images          Images
 }
 
 // Image writes the image or build line of a service, indented for the template.
@@ -90,12 +92,13 @@ func Name(config project.Config) string {
 func ComposeFile(config project.Config, images Images) ([]byte, error) {
 	var buffer bytes.Buffer
 	err := parsedTemplate.Execute(&buffer, composeValues{
-		ProjectID:    config.ProjectID,
-		Name:         Name(config),
-		APIPort:      config.API.Port,
-		DatabasePort: config.Database.Port,
-		Schema:       config.Database.Schema,
-		images:       images,
+		ProjectID:       config.ProjectID,
+		Name:            Name(config),
+		APIPort:         config.API.Port,
+		DatabasePort:    config.Database.Port,
+		Schema:          config.Database.Schema,
+		AnonymousSignIn: config.Auth.AnonymousSignIn,
+		images:          images,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("render compose file: %w", err)

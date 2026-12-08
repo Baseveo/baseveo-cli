@@ -2,6 +2,7 @@ package project_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"strings"
 	"testing"
 
@@ -120,9 +121,18 @@ func TestNewSecretsAreAllDifferentSoTheGatewayAcceptsThem(t *testing.T) {
 		secrets.RealtimeDatabasePassword: true, secrets.JWTSigningKey: true, secrets.JWTPublicKeys: true,
 		secrets.AnonKey: true, secrets.ServiceRoleKey: true,
 		secrets.AuthServiceSecret: true, secrets.RestServiceSecret: true, secrets.RealtimeServiceSecret: true,
-		secrets.StorageServiceSecret: true, secrets.MetaServiceSecret: true,
+		secrets.StorageServiceSecret: true, secrets.MetaServiceSecret: true, secrets.MFAEncryptionKey: true,
 	}
-	assert.Len(t, distinct, 13)
+	assert.Len(t, distinct, 14)
+}
+
+func TestNewSecretsHoldAnAES256KeyForSecondFactors(t *testing.T) {
+	secrets, err := project.NewSecrets(predictable())
+
+	require.NoError(t, err)
+	key, err := base64.StdEncoding.DecodeString(secrets.MFAEncryptionKey)
+	require.NoError(t, err)
+	assert.Len(t, key, 32)
 }
 
 func TestNewSecretsFailsWithoutRandomness(t *testing.T) {
@@ -136,13 +146,14 @@ var complete = project.Secrets{
 	PostgresPassword: "p", APIDatabasePassword: "api", AuthDatabasePassword: "auth", RealtimeDatabasePassword: "realtime",
 	JWTSigningKey: "signing", JWTPublicKeys: "public", AnonKey: "a", ServiceRoleKey: "s",
 	AuthServiceSecret: "auth-gateway", RestServiceSecret: "rest-gateway", RealtimeServiceSecret: "realtime-gateway",
-	StorageServiceSecret: "storage-gateway", MetaServiceSecret: "meta-gateway",
+	StorageServiceSecret: "storage-gateway", MetaServiceSecret: "meta-gateway", MFAEncryptionKey: "mfa",
 }
 
 // addedLater are the secrets that projects created by the first CLI releases lack.
 var addedLater = []string{
 	"API_DB_PASSWORD", "AUTH_DB_PASSWORD", "REALTIME_DB_PASSWORD", "JWT_SIGNING_KEY", "JWT_PUBLIC_KEYS",
 	"AUTH_SERVICE_SECRET", "REST_SERVICE_SECRET", "REALTIME_SERVICE_SECRET", "STORAGE_SERVICE_SECRET", "META_SERVICE_SECRET",
+	"MFA_ENCRYPTION_KEY",
 }
 
 func TestSecretsSurviveAnEncodeParseRoundTrip(t *testing.T) {
@@ -176,7 +187,10 @@ func TestCompleteSecretsDrawsOnlyTheMissingSecrets(t *testing.T) {
 	completed, added, err := project.CompleteSecrets(older, predictable())
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"JWT_SIGNING_KEY", "JWT_PUBLIC_KEYS", "AUTH_SERVICE_SECRET", "REALTIME_SERVICE_SECRET", "STORAGE_SERVICE_SECRET", "META_SERVICE_SECRET"}, added)
+	assert.Equal(t, []string{
+		"JWT_SIGNING_KEY", "JWT_PUBLIC_KEYS", "AUTH_SERVICE_SECRET", "REALTIME_SERVICE_SECRET", "STORAGE_SERVICE_SECRET",
+		"META_SERVICE_SECRET", "MFA_ENCRYPTION_KEY",
+	}, added)
 	assert.Regexp(t, `^[A-Za-z0-9_-]{64}$`, completed.AuthServiceSecret)
 	assert.Regexp(t, `^[A-Za-z0-9_-]{64}$`, completed.MetaServiceSecret)
 	assert.Equal(t, "rest-gateway", completed.RestServiceSecret)
