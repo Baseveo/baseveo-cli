@@ -258,6 +258,23 @@ func TestScaffoldKeepsSecretsPrivateAndOutOfGit(t *testing.T) {
 	assert.Contains(t, byPath, project.MigrationsFolder+"/.gitkeep")
 }
 
+func TestScaffoldWritesASeedFileThatOnlyHoldsComments(t *testing.T) {
+	files, err := project.Scaffold(project.NewConfig("notes"), complete)
+	require.NoError(t, err)
+
+	var seed *project.File
+	for index := range files {
+		if files[index].Path == project.SeedFile {
+			seed = &files[index]
+		}
+	}
+
+	require.NotNil(t, seed)
+	for line := range strings.Lines(string(seed.Content)) {
+		assert.True(t, strings.HasPrefix(line, "--"), "not a comment: %q", line)
+	}
+}
+
 func TestPoolConfigResolvesUnqualifiedNamesInTheExposedSchema(t *testing.T) {
 	poolConfig, err := project.PoolConfig("postgres://baseveo:secret@127.0.0.1:54401/baseveo?sslmode=disable", "public")
 

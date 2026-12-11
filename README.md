@@ -10,7 +10,7 @@ Prerequisite: Docker with the compose plugin.
 
 ```bash
 cd my-app
-baseveo init      # creates baseveo/: config.yaml, .env (generated secrets), migrations/
+baseveo init      # creates baseveo/: config.yaml, .env (generated secrets), migrations/, seed.sql
 baseveo start     # runs the project's stack and prints its URL and keys
 ```
 
@@ -18,7 +18,7 @@ baseveo start     # runs the project's stack and prints its URL and keys
 
 - `baseveo/config.yaml`, to commit: project identifier, local ports (API 54400, Postgres 54401; Studio takes the API's port + 2, 54402), exposed schema (`public`) and, under `auth`, `anonymous_sign_in` (`false` by default; `true` turns on anonymous sign-in);
 - `baseveo/.env`, mode `0600` and ignored by git: Postgres passwords, the key pair that signs access tokens (`JWT_SIGNING_KEY`, for auth only, and `JWT_PUBLIC_KEYS`, for auth, gateway and realtime), `anon` and `service_role` keys, the gateway's secrets for each service, the `MFA_ENCRYPTION_KEY` that encrypts second factors (for auth only), all drawn at random for this project;
-- `baseveo/.gitignore` and `baseveo/migrations/`.
+- `baseveo/.gitignore`, `baseveo/migrations/` and `baseveo/seed.sql`, sample rows that `db reset` loads (only comments at first).
 
 No service connects to Postgres as a superuser. `start` first runs Postgres, then the `10-baseveo-users.sh` script (the same as in `baseveo-infra`), which creates the `anon`, `authenticated` and `service_role` roles and three users:
 
@@ -44,12 +44,26 @@ Each project has its own Docker stack (`baseveo-<project_id>`): several projects
 | `baseveo status` | Container status, URLs and keys |
 | `baseveo migration new <name>` | Creates `baseveo/migrations/<UTC date>_<name>.sql` |
 | `baseveo db push` | Applies pending migrations, all in one transaction |
-| `baseveo db reset [--yes] [--source folder]` | Deletes rows, users and files, restarts the stack and applies all migrations |
+| `baseveo db reset [--yes] [--source folder]` | Deletes rows, users and files, restarts the stack and applies all migrations, then `baseveo/seed.sql` |
+| `baseveo db dump [--data-only] [--schema name] [-o file]` | Writes the schema of the project's tables, or their rows as `INSERT` statements, as SQL |
 | `baseveo gen types [-o file]` | Writes a zod schema and a type per table and view of the exposed schema |
 
 `--workdir folder` chooses the project root, the current folder by default.
 
 Applied migrations are recorded in `baseveo_migrations.schema_migrations`, separately from the services' migrations. A name without a schema (`CREATE TABLE todos`) goes into the exposed schema from `config.yaml`. A migration that was already applied must not be changed: write a new one.
+
+## Seed file and dump
+
+`baseveo db reset` loads `baseveo/seed.sql` after the migrations, in one transaction: on an error, none of it is loaded, and the database keeps its migrations with no rows. It runs as `baseveo_api`, like the migrations, so it writes the project's tables but not the `auth` schema. `db push` does not load it: the rows would be added again on every push. A project without `seed.sql` (created by an older CLI) skips this step.
+
+`baseveo db dump` runs `pg_dump` inside the stack's Postgres, as `baseveo_api`, so no Postgres client is needed. It writes the exposed schema from `config.yaml` (`--schema`, repeatable, chooses others), never the services' schemas such as `auth` and `storage`: users, their password hashes and file records stay out. Without option it writes the schema, for example to turn tables made in Studio into a migration; `--data-only` writes the rows as `INSERT` statements, ready for `seed.sql`:
+
+```bash
+baseveo db dump -o baseveo/migrations/20261211100000_studio_tables.sql
+baseveo db dump --data-only -o baseveo/seed.sql
+```
+
+With `-o`, the file is readable by its owner only: rows may be personal data.
 
 ## Types for the SDK
 

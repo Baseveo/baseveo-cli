@@ -49,6 +49,13 @@ func TestAnUnknownCommandIsAnError(t *testing.T) {
 	assert.ErrorContains(t, err, `unknown command "deploy"`)
 }
 
+func TestDbListsDump(t *testing.T) {
+	output, err := run("db", "--help")
+
+	require.NoError(t, err)
+	assert.Contains(t, output, "dump")
+}
+
 func TestMigrationNewNeedsAName(t *testing.T) {
 	_, err := run("migration", "new")
 

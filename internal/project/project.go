@@ -28,6 +28,8 @@ const (
 	ConfigFile       = "baseveo/config.yaml"
 	SecretsFile      = "baseveo/.env" //nolint:gosec // a path, not a credential
 	MigrationsFolder = "baseveo/migrations"
+	// SeedFile holds sample rows that baseveo db reset loads after the migrations.
+	SeedFile = "baseveo/seed.sql"
 	// TemporaryFolder holds files the CLI regenerates, such as the Compose file.
 	TemporaryFolder = "baseveo/.temp"
 )
@@ -410,6 +412,14 @@ const gitignore = `# Written by baseveo init. Secrets and regenerated files stay
 .temp/
 `
 
+// SeedTemplate is the content of a new seed file.
+const SeedTemplate = `-- Sample rows for local development. baseveo db reset loads this file after the
+-- migrations, in one transaction, as the database owner; baseveo db push does not.
+-- baseveo db dump --data-only writes rows in this form, for example:
+--
+-- INSERT INTO public.todos (title) VALUES ('milk'), ('bread');
+`
+
 // Scaffold lists the files baseveo init creates.
 func Scaffold(config Config, secrets Secrets) ([]File, error) {
 	encoded, err := EncodeConfig(config)
@@ -421,6 +431,7 @@ func Scaffold(config Config, secrets Secrets) ([]File, error) {
 		{Path: SecretsFile, Content: EncodeSecrets(secrets), Permissions: 0o600},
 		{Path: Folder + "/.gitignore", Content: []byte(gitignore), Permissions: 0o644},
 		{Path: MigrationsFolder + "/.gitkeep", Content: nil, Permissions: 0o644},
+		{Path: SeedFile, Content: []byte(SeedTemplate), Permissions: 0o644},
 	}, nil
 }
 

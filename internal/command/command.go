@@ -26,6 +26,9 @@ import (
 // ErrCancelled reports a destructive command the user did not confirm.
 var ErrCancelled = errors.New("cancelled")
 
+// ErrStackStopped reports a command that needs the local stack running.
+var ErrStackStopped = errors.New("the local stack is not running: run baseveo start")
+
 // Environment is what the commands reach outside the process, replaced in tests.
 type Environment struct {
 	Version string
@@ -60,8 +63,8 @@ func NewRoot(environment Environment) *cobra.Command {
 	migrationCommand := &cobra.Command{Use: "migration", Short: "Write the project's SQL migrations"}
 	migrationCommand.AddCommand(cli.migrationNewCommand())
 
-	databaseCommand := &cobra.Command{Use: "db", Short: "Apply migrations to the local database"}
-	databaseCommand.AddCommand(cli.pushCommand(), cli.resetCommand())
+	databaseCommand := &cobra.Command{Use: "db", Short: "Apply migrations to the local database, reset it or dump it"}
+	databaseCommand.AddCommand(cli.pushCommand(), cli.resetCommand(), cli.dumpCommand())
 
 	generateCommand := &cobra.Command{Use: "gen", Short: "Generate code from the database schema"}
 	generateCommand.AddCommand(cli.typesCommand())
@@ -399,11 +402,80 @@ func (cli *cli) resetCommand() *cobra.Command {
 			if err := cli.startStack(command.Context(), config, local, source); err != nil {
 				return err
 			}
-			return cli.push(command.Context(), config, secrets)
+			if err := cli.push(command.Context(), config, secrets); err != nil {
+				return err
+			}
+			return cli.seed(command.Context(), config, secrets)
 		},
 	}
 	command.Flags().BoolVar(&confirmed, "yes", false, "do not ask for confirmation")
 	command.Flags().StringVar(&source, "source", "", "folder holding the baseveo-<service> repositories, as for start")
+	return command
+}
+
+// seed loads baseveo/seed.sql, when the project has one, after the migrations of db reset.
+func (cli *cli) seed(ctx context.Context, config project.Config, secrets project.Secrets) error {
+	content, err := os.ReadFile(filepath.Join(cli.root, filepath.FromSlash(project.SeedFile))) //nolint:gosec // the user picks their own project root
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", project.SeedFile, err)
+	}
+	pool, err := cli.connect(ctx, config, secrets)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := migration.Seed(ctx, pool, string(content)); err != nil {
+		return fmt.Errorf("load %s, none of it was loaded: %w", project.SeedFile, err)
+	}
+	cli.printf("Loaded %s\n", project.SeedFile)
+	return nil
+}
+
+func (cli *cli) dumpCommand() *cobra.Command {
+	var (
+		output   string
+		schemas  []string
+		dataOnly bool
+	)
+	command := &cobra.Command{
+		Use:   "dump",
+		Short: "Write the schema of the project's tables, or with --data-only their rows, as SQL",
+		Args:  cobra.NoArgs,
+		RunE: func(command *cobra.Command, _ []string) error {
+			config, _, local, err := cli.load()
+			if err != nil {
+				return err
+			}
+			if never, err := neverStarted(local); err != nil {
+				return err
+			} else if never {
+				return ErrStackStopped
+			}
+			if len(schemas) == 0 {
+				schemas = []string{config.Database.Schema}
+			}
+			dump, err := local.Dump(command.Context(), stack.DumpOptions{Schemas: schemas, DataOnly: dataOnly})
+			if err != nil {
+				return err
+			}
+			if output == "" {
+				cli.printf("%s", dump)
+				return nil
+			}
+			// Rows may be personal data: the file is for its owner only.
+			if err := os.WriteFile(output, dump, 0o600); err != nil {
+				return fmt.Errorf("write %s: %w", output, err)
+			}
+			cli.printf("Wrote %s\n", output)
+			return nil
+		},
+	}
+	command.Flags().StringVarP(&output, "output", "o", "", "file to write, standard output by default")
+	command.Flags().StringSliceVar(&schemas, "schema", nil, "schema to dump, repeatable; the exposed schema from config.yaml by default")
+	command.Flags().BoolVar(&dataOnly, "data-only", false, "write the rows as INSERT statements, ready for baseveo/seed.sql, instead of the schema")
 	return command
 }
 
