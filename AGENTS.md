@@ -25,7 +25,7 @@ Baseveo's Go CLI (`baseveo`). Commands and usage in `README.md`.
 ## Rules not to break
 
 - `baseveo/.env` is written with mode `0600` and ignored by git; `init` refuses to overwrite an existing project, so the secrets of a running stack never change.
-- The local stack only publishes the gateway and Postgres, on `127.0.0.1` only.
+- The local stack only publishes the gateway, Postgres and Studio, on `127.0.0.1` only: Studio adds the `service_role` key to what reaches it, with no password (decision 0033).
 - `db reset` asks for `yes` (or `--yes`) before deleting anything.
 - Every database connection goes through `project.PoolConfig`, which sets `search_path` to the exposed schema: otherwise `"$user"` can send tables without a schema out of the API's reach (the `baseveo` superuser has the same name as the internal `baseveo` schema).
 - No service or CLI command connects as a superuser: services use `baseveo_api`, `baseveo_auth` or `baseveo_realtime`, `db push` and `gen types` use `baseveo_api`. The superuser is only used by `10-baseveo-users.sh`, which `start` runs every time.

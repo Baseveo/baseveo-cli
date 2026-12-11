@@ -75,6 +75,8 @@ func TestParseConfigRefusesUnusableSettings(t *testing.T) {
 		{name: "missing project", yaml: "api:\n  port: 1000\n", wantError: "project_id"},
 		{name: "port out of range", yaml: "project_id: notes\napi:\n  port: 70000\n", wantError: "api.port"},
 		{name: "same ports", yaml: "project_id: notes\napi:\n  port: 5000\ndb:\n  port: 5000\n", wantError: "must differ"},
+		{name: "database on Studio's port", yaml: "project_id: notes\napi:\n  port: 5000\ndb:\n  port: 5002\n", wantError: "Studio takes"},
+		{name: "no room for Studio", yaml: "project_id: notes\napi:\n  port: 65534\n", wantError: "at most 65533"},
 		{name: "schema with quotes", yaml: "project_id: notes\ndb:\n  schema: '\"x'\n", wantError: "db.schema"},
 		{name: "unknown setting", yaml: "project_id: notes\nport: 1\n", wantError: "field port not found"},
 	}

@@ -16,7 +16,7 @@ baseveo start     # runs the project's stack and prints its URL and keys
 
 `init` writes:
 
-- `baseveo/config.yaml`, to commit: project identifier, local ports (API 54400, Postgres 54401), exposed schema (`public`) and, under `auth`, `anonymous_sign_in` (`false` by default; `true` turns on anonymous sign-in);
+- `baseveo/config.yaml`, to commit: project identifier, local ports (API 54400, Postgres 54401; Studio takes the API's port + 2, 54402), exposed schema (`public`) and, under `auth`, `anonymous_sign_in` (`false` by default; `true` turns on anonymous sign-in);
 - `baseveo/.env`, mode `0600` and ignored by git: Postgres passwords, the key pair that signs access tokens (`JWT_SIGNING_KEY`, for auth only, and `JWT_PUBLIC_KEYS`, for auth, gateway and realtime), `anon` and `service_role` keys, the gateway's secrets for each service, the `MFA_ENCRYPTION_KEY` that encrypts second factors (for auth only), all drawn at random for this project;
 - `baseveo/.gitignore` and `baseveo/migrations/`.
 
@@ -32,16 +32,16 @@ Each service only accepts requests that carry its own secret, which only the gat
 
 On a project created by an older version of the CLI, any command appends to `baseveo/.env` the secrets the current stack is missing, without touching the other lines. A project created when access tokens were still signed with `JWT_SECRET` thus gets a signing key pair; its `JWT_SECRET` line is no longer used and can be removed. Access tokens already issued are refused: users have to sign in again.
 
-Each project has its own Docker stack (`baseveo-<project_id>`): several projects run side by side if they have different ports. Only the gateway and Postgres are published, on `127.0.0.1` only. Locally, the gateway accepts every CORS origin: each call must still carry the project's key.
+Each project has its own Docker stack (`baseveo-<project_id>`): several projects run side by side if they have different ports. Only the gateway, Postgres and Studio are published, on `127.0.0.1` only. Studio opens without signing in, as `supabase start`'s does: its server holds the `service_role` key and calls the gateway with it, so the key never reaches the browser (decision 0033), and whoever can reach `127.0.0.1` can already read `baseveo/.env`. Locally, the gateway accepts every CORS origin: each call must still carry the project's key.
 
 ## Commands
 
 | Command | Role |
 | --- | --- |
 | `baseveo init [--project-id id]` | Creates `baseveo/`; the identifier comes from the folder name by default |
-| `baseveo start [--source folder]` | Runs the stack and waits until it is up |
+| `baseveo start [--source folder]` | Runs the stack and waits until it is up, then prints the Studio and API URLs and the keys |
 | `baseveo stop` | Stops the stack, keeping its data |
-| `baseveo status` | Container status, URL and keys |
+| `baseveo status` | Container status, URLs and keys |
 | `baseveo migration new <name>` | Creates `baseveo/migrations/<UTC date>_<name>.sql` |
 | `baseveo db push` | Applies pending migrations, all in one transaction |
 | `baseveo db reset [--yes] [--source folder]` | Deletes rows, users and files, restarts the stack and applies all migrations |

@@ -71,15 +71,34 @@ func TestTheComposeFileBuildsFromSourcesWhenAsked(t *testing.T) {
 	assert.Empty(t, parsed.Services["storage"].Image)
 }
 
-func TestTheComposeFilePublishesOnlyTheGatewayAndDatabaseOnTheLoopback(t *testing.T) {
+func TestTheComposeFilePublishesOnlyTheGatewayStudioAndDatabaseOnTheLoopback(t *testing.T) {
 	parsed := render(t, stack.Images{Tag: "latest"})
 
 	assert.Equal(t, []string{"127.0.0.1:54400:8000"}, parsed.Services["gateway"].Ports)
 	assert.Equal(t, []string{"127.0.0.1:54401:5432"}, parsed.Services["postgres"].Ports)
+	assert.Equal(t, []string{"127.0.0.1:54402:8080"}, parsed.Services["studio"].Ports)
 	assert.Empty(t, parsed.Services["rest"].Ports)
 	assert.Empty(t, parsed.Services["auth"].Ports)
 	assert.Contains(t, parsed.Services, "meta")
 	assert.Empty(t, parsed.Services["meta"].Ports)
+}
+
+func TestStudioCallsTheGatewayWithTheKeyOnItsServer(t *testing.T) {
+	config := project.NewConfig("notes")
+	config.Database.Schema = "shop"
+	rendered, err := stack.ComposeFile(config, stack.Images{Tag: "latest"})
+	require.NoError(t, err)
+	var parsed composeFile
+	require.NoError(t, yaml.Unmarshal(rendered, &parsed))
+
+	studio := parsed.Services["studio"]
+
+	assert.Equal(t, "ghcr.io/baseveo/baseveo-studio:latest", studio.Image)
+	assert.Equal(t, map[string]string{
+		"STUDIO_API_URL":   "http://gateway:8000",
+		"SERVICE_ROLE_KEY": "${SERVICE_ROLE_KEY:?missing in baseveo/.env}",
+		"STUDIO_SCHEMA":    "shop",
+	}, studio.Environment)
 }
 
 func TestEachServiceConnectsToPostgresAsItsOwnUser(t *testing.T) {

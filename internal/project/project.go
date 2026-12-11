@@ -110,6 +110,12 @@ func (config Config) Validate() error {
 	if config.API.Port == config.Database.Port {
 		problems = append(problems, errors.New("api.port and db.port must differ"))
 	}
+	if config.API.Port > 65533 {
+		problems = append(problems, errors.New("api.port must be at most 65533: Studio takes api.port + 2"))
+	}
+	if StudioPort(config) == config.Database.Port {
+		problems = append(problems, errors.New("db.port must not be api.port + 2, which Studio takes"))
+	}
 	if !schemaPattern.MatchString(config.Database.Schema) {
 		problems = append(problems, errors.New("db.schema must be lowercase letters, digits and underscores"))
 	}
@@ -360,6 +366,17 @@ func ParseSecrets(data []byte) (Secrets, error) {
 		}
 	}
 	return secrets, nil
+}
+
+// StudioPort is where the local stack publishes Studio: next to the API, as decision 0033 says
+// (54402 for an API on 54400).
+func StudioPort(config Config) int {
+	return config.API.Port + 2
+}
+
+// LocalStudioURL is Studio in the local stack, which opens without signing in.
+func LocalStudioURL(config Config) string {
+	return "http://127.0.0.1:" + strconv.Itoa(StudioPort(config))
 }
 
 // LocalAPIURL is the gateway of the local stack.

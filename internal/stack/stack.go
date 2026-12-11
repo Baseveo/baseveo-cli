@@ -19,7 +19,7 @@ import (
 const Registry = "ghcr.io/baseveo"
 
 // Services lists the Baseveo services, each built from the repository baseveo-<service>.
-var Services = []string{"gateway", "auth", "rest", "realtime", "storage", "meta"}
+var Services = []string{"gateway", "auth", "rest", "realtime", "storage", "meta", "studio"}
 
 //go:embed compose.yaml.tmpl
 var composeTemplate string
@@ -59,6 +59,7 @@ type composeValues struct {
 	Name         string
 	APIPort      int
 	DatabasePort int
+	StudioPort   int
 	Schema       string
 	// AnonymousSignIn is auth's ANONYMOUS_SIGN_IN_ENABLED.
 	AnonymousSignIn bool
@@ -96,6 +97,7 @@ func ComposeFile(config project.Config, images Images) ([]byte, error) {
 		Name:            Name(config),
 		APIPort:         config.API.Port,
 		DatabasePort:    config.Database.Port,
+		StudioPort:      project.StudioPort(config),
 		Schema:          config.Database.Schema,
 		AnonymousSignIn: config.Auth.AnonymousSignIn,
 		images:          images,

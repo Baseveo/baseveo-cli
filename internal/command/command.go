@@ -211,6 +211,7 @@ func (cli *cli) startCommand() *cobra.Command {
 func (cli *cli) printConnection(config project.Config, secrets project.Secrets) {
 	writer := tabwriter.NewWriter(cli.environment.Stdout, 0, 0, 2, ' ', 0)
 	rows := [][2]string{
+		{"Studio URL", project.LocalStudioURL(config)},
 		{"API URL", project.LocalAPIURL(config)},
 		{"Database URL", project.LocalDatabaseURL(config, secrets)},
 		{"anon key", secrets.AnonKey},
