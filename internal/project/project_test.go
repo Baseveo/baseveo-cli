@@ -201,7 +201,7 @@ func TestCompleteSecretsDrawsOnlyTheMissingSecrets(t *testing.T) {
 	assert.Equal(t, "s", completed.ServiceRoleKey)
 }
 
-// Projects created before decision 0015 have a JWT_SECRET and no signing key: they get a key
+// Projects created before hybrid signing keys have a JWT_SECRET and no signing key: they get a key
 // pair whose public half matches, or no token would verify.
 func TestCompleteSecretsGivesAnOlderProjectAMatchingKeyPair(t *testing.T) {
 	older := project.Secrets{PostgresPassword: "p", AnonKey: "a", ServiceRoleKey: "s"}

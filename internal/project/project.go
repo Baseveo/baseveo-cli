@@ -59,7 +59,7 @@ type Config struct {
 
 // AuthConfig configures the auth service of the local stack.
 type AuthConfig struct {
-	// AnonymousSignIn opens POST /auth/v1/anonymous (decision 0023); off by default.
+	// AnonymousSignIn opens POST /auth/v1/anonymous; off by default.
 	AnonymousSignIn bool `yaml:"anonymous_sign_in"`
 }
 
@@ -165,7 +165,7 @@ type Secrets struct {
 	AuthDatabasePassword     string
 	RealtimeDatabasePassword string
 	// JWTSigningKey signs access tokens and only auth gets it; JWTPublicKeys, derived from it,
-	// lets the gateway and realtime verify them (decision 0015).
+	// lets the gateway and realtime verify them.
 	JWTSigningKey  string
 	JWTPublicKeys  string
 	AnonKey        string
@@ -177,7 +177,7 @@ type Secrets struct {
 	RealtimeServiceSecret string
 	StorageServiceSecret  string
 	MetaServiceSecret     string
-	// MFAEncryptionKey encrypts the TOTP secrets of second factors; only auth gets it (decision 0023).
+	// MFAEncryptionKey encrypts the TOTP secrets of second factors; only auth gets it.
 	MFAEncryptionKey string
 }
 
@@ -213,7 +213,7 @@ var secretSpecs = []secretSpec{
 	{name: "API_DB_PASSWORD", kind: password, addedLater: true},
 	{name: "AUTH_DB_PASSWORD", kind: password, addedLater: true},
 	{name: "REALTIME_DB_PASSWORD", kind: password, addedLater: true},
-	// They replaced JWT_SECRET, which projects created before decision 0015 still hold unused.
+	// They replaced JWT_SECRET, which projects created before hybrid signing keys still hold unused.
 	// JWT_PUBLIC_KEYS is derived from JWT_SIGNING_KEY, so it must come after it.
 	{name: "JWT_SIGNING_KEY", kind: signingKey, addedLater: true},
 	{name: "JWT_PUBLIC_KEYS", kind: publicKeys, addedLater: true},
@@ -368,8 +368,8 @@ func ParseSecrets(data []byte) (Secrets, error) {
 	return secrets, nil
 }
 
-// StudioPort is where the local stack publishes Studio: next to the API, as decision 0033 says
-// (54402 for an API on 54400).
+// StudioPort is where the local stack publishes Studio: on the port next to the API's
+// (54402 for an API on 54400), so the two are easy to find together.
 func StudioPort(config Config) int {
 	return config.API.Port + 2
 }

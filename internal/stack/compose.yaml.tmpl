@@ -135,8 +135,8 @@ services:
   studio:
 {{.Image "studio"}}
     environment:
-      # Studio's server calls the gateway with the key, which never reaches the browser
-      # (decision 0033). Nothing asks for a password: it is only published on the loopback.
+      # Studio's server calls the gateway with the key, which never reaches the browser.
+      # Nothing asks for a password: it is only published on the loopback.
       STUDIO_API_URL: http://gateway:8000
       SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY:?missing in baseveo/.env}
       STUDIO_SCHEMA: {{.Schema}}
