@@ -29,6 +29,7 @@ Baseveo's Go CLI (`baseveo`). Commands and usage in `README.md`.
 - `db reset` asks for `yes` (or `--yes`) before deleting anything.
 - Every database connection goes through `project.PoolConfig`, which sets `search_path` to the exposed schema: otherwise `"$user"` can send tables without a schema out of the API's reach (the `baseveo` superuser has the same name as the internal `baseveo` schema).
 - No service or CLI command connects as a superuser: services use `baseveo_api`, `baseveo_auth` or `baseveo_realtime`, `db push`, `db reset`, `db dump` and `gen types` use `baseveo_api`. The superuser is only used by `10-baseveo-users.sh`, which `start` runs every time.
+- Keep the dump schema policy in `internal/stack/dump.go` (`ApplicationSchemas`). Always exclude the service, migration, Studio, extension and PostgreSQL schemas listed there, even for explicit selections. Never call pg_dump with an empty selection.
 - No cloud command as long as the cloud API does not exist: no faking.
 
 ## Conventions

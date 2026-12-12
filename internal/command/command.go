@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -430,7 +431,7 @@ func (cli *cli) seed(ctx context.Context, config project.Config, secrets project
 	if err := migration.Seed(ctx, pool, string(content)); err != nil {
 		return fmt.Errorf("load %s, none of it was loaded: %w", project.SeedFile, err)
 	}
-	cli.printf("Loaded %s\n", project.SeedFile)
+	cli.printf("seed: applied %s\n", project.SeedFile)
 	return nil
 }
 
@@ -445,28 +446,43 @@ func (cli *cli) dumpCommand() *cobra.Command {
 		Short: "Write the schema of the project's tables, or with --data-only their rows, as SQL",
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
-			config, _, local, err := cli.load()
+			config, secrets, err := project.Load(cli.root)
 			if err != nil {
 				return err
 			}
+			local := stack.New(cli.root, config, cli.environment.Docker)
 			if never, err := neverStarted(local); err != nil {
 				return err
 			} else if never {
 				return ErrStackStopped
 			}
-			if len(schemas) == 0 {
-				schemas = []string{config.Database.Schema}
+			ctx := command.Context()
+			states, err := local.Status(ctx)
+			if err != nil {
+				return err
 			}
-			dump, err := local.Dump(command.Context(), stack.DumpOptions{Schemas: schemas, DataOnly: dataOnly})
+			if !slices.ContainsFunc(states, func(s stack.ServiceState) bool { return s.Service == "postgres" && s.State == "running" }) {
+				return ErrStackStopped
+			}
+			pool, err := cli.connect(ctx, config, secrets)
+			if err != nil {
+				return err
+			}
+			defer pool.Close()
+			selected, err := stack.ApplicationSchemas(ctx, pool, schemas)
+			if err != nil {
+				return err
+			}
+			dump, err := local.Dump(command.Context(), stack.DumpOptions{Schemas: selected, DataOnly: dataOnly})
 			if err != nil {
 				return err
 			}
 			if output == "" {
-				cli.printf("%s", dump)
-				return nil
+				_, err := cli.environment.Stdout.Write(dump)
+				return err
 			}
 			// Rows may be personal data: the file is for its owner only.
-			if err := os.WriteFile(output, dump, 0o600); err != nil {
+			if err := writeDump(output, dump); err != nil {
 				return fmt.Errorf("write %s: %w", output, err)
 			}
 			cli.printf("Wrote %s\n", output)
@@ -474,7 +490,9 @@ func (cli *cli) dumpCommand() *cobra.Command {
 		},
 	}
 	command.Flags().StringVarP(&output, "output", "o", "", "file to write, standard output by default")
-	command.Flags().StringSliceVar(&schemas, "schema", nil, "schema to dump, repeatable; the exposed schema from config.yaml by default")
+	command.Flags().StringVar(&output, "file", "", "alias for --output")
+	command.MarkFlagsMutuallyExclusive("file", "output")
+	command.Flags().StringArrayVar(&schemas, "schema", nil, "schema to dump, repeatable; all application schemas by default")
 	command.Flags().BoolVar(&dataOnly, "data-only", false, "write the rows as INSERT statements, ready for baseveo/seed.sql, instead of the schema")
 	return command
 }
@@ -520,4 +538,18 @@ func (cli *cli) typesCommand() *cobra.Command {
 	}
 	command.Flags().StringVarP(&output, "output", "o", "", "file to write, standard output by default")
 	return command
+}
+
+// Replace an existing seed file without inheriting its permissions or following a symlink.
+func writeDump(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".baseveo-dump-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	_, writeErr := f.Write(data)
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }

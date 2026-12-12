@@ -45,7 +45,7 @@ Each project has its own Docker stack (`baseveo-<project_id>`): several projects
 | `baseveo migration new <name>` | Creates `baseveo/migrations/<UTC date>_<name>.sql` |
 | `baseveo db push` | Applies pending migrations, all in one transaction |
 | `baseveo db reset [--yes] [--source folder]` | Deletes rows, users and files, restarts the stack and applies all migrations, then `baseveo/seed.sql` |
-| `baseveo db dump [--data-only] [--schema name] [-o file]` | Writes the schema of the project's tables, or their rows as `INSERT` statements, as SQL |
+| `baseveo db dump [--data-only] [--schema name] [--file path]` | Writes the schema of the project's tables, or their rows as `INSERT` statements, as SQL |
 | `baseveo gen types [-o file]` | Writes a zod schema and a type per table and view of the exposed schema |
 
 `--workdir folder` chooses the project root, the current folder by default.
@@ -56,14 +56,14 @@ Applied migrations are recorded in `baseveo_migrations.schema_migrations`, separ
 
 `baseveo db reset` loads `baseveo/seed.sql` after the migrations, in one transaction: on an error, none of it is loaded, and the database keeps its migrations with no rows. It runs as `baseveo_api`, like the migrations, so it writes the project's tables but not the `auth` schema. `db push` does not load it: the rows would be added again on every push. A project without `seed.sql` (created by an older CLI) skips this step.
 
-`baseveo db dump` runs `pg_dump` inside the stack's Postgres, as `baseveo_api`, so no Postgres client is needed. It writes the exposed schema from `config.yaml` (`--schema`, repeatable, chooses others), never the services' schemas such as `auth` and `storage`: users, their password hashes and file records stay out. Without option it writes the schema, for example to turn tables made in Studio into a migration; `--data-only` writes the rows as `INSERT` statements, ready for `seed.sql`:
+`baseveo db dump` runs `pg_dump` inside the stack's Postgres, as `baseveo_api`, so no Postgres client is needed. It exports all application schemas, including those outside the configured API schema. Repeat `--schema name` to select exact application schema names. Internal, system and extension-owned schemas are excluded, including `auth` and `storage`: users, their password hashes and file records stay out. By default it writes the schema, for example to turn tables made in Studio into a migration; `--data-only` writes the rows as `INSERT` statements, ready for `seed.sql`:
 
 ```bash
 baseveo db dump -o baseveo/migrations/20261211100000_studio_tables.sql
 baseveo db dump --data-only -o baseveo/seed.sql
 ```
 
-With `-o`, the file is readable by its owner only: rows may be personal data.
+Use `--file path` (or `--output path`, `-o path`) to replace a file with owner-only permissions on Unix. Without a file option, SQL goes to standard output. Review dumps before committing them. Application rows can contain personal data. A seed syntax error reports the line when PostgreSQL supplies a position.
 
 ## Types for the SDK
 
@@ -120,6 +120,8 @@ docker run -d --rm --name baseveo-cli-test-db -e POSTGRES_PASSWORD=test -p 127.0
 BASEVEO_CLI_TEST_DATABASE_URL='postgres://postgres:test@127.0.0.1:55472/postgres?sslmode=disable' make test-integration
 docker stop baseveo-cli-test-db
 ```
+
+Set `BASEVEO_CLI_TEST_DUMP=1` for the additional Compose round trip in `make test-integration`. It creates a separate random project, starts only PostgreSQL 18, replays a dump with `db reset` and removes the test volumes. CI enables it.
 
 ## License
 

@@ -13,7 +13,7 @@ import (
 )
 
 func TestDumpRunsPgDumpInThePostgresContainerAsTheDatabaseOwner(t *testing.T) {
-	pgDump := []string{"exec", "-T", "postgres", "pg_dump", "--username", "baseveo_api", "--dbname", "baseveo", "--no-owner"}
+	pgDump := []string{"exec", "-T", "postgres", "sh", "-ec", `export PGPASSWORD="$API_DB_PASSWORD"; exec pg_dump "$@"`, "pg_dump", "--username", "baseveo_api", "--dbname", "baseveo", "--no-owner"}
 	tests := []struct {
 		name    string
 		options stack.DumpOptions
@@ -22,12 +22,12 @@ func TestDumpRunsPgDumpInThePostgresContainerAsTheDatabaseOwner(t *testing.T) {
 		{
 			name:    "schema of one schema",
 			options: stack.DumpOptions{Schemas: []string{"public"}},
-			want:    append(append([]string{}, pgDump...), "--schema", "public", "--schema-only"),
+			want:    append(append([]string{}, pgDump...), "--schema", `"public"`, "--schema-only"),
 		},
 		{
 			name:    "rows of two schemas, as inserts",
 			options: stack.DumpOptions{Schemas: []string{"public", "billing"}, DataOnly: true},
-			want:    append(append([]string{}, pgDump...), "--schema", "public", "--schema", "billing", "--data-only", "--column-inserts"),
+			want:    append(append([]string{}, pgDump...), "--schema", `"public"`, "--schema", `"billing"`, "--data-only", "--column-inserts"),
 		},
 	}
 	for _, test := range tests {
@@ -60,4 +60,21 @@ func TestDumpReportsDockerFailures(t *testing.T) {
 	_, err := local.Dump(context.Background(), stack.DumpOptions{Schemas: []string{"public"}})
 
 	assert.ErrorContains(t, err, "is not running")
+}
+
+func TestDumpPreservesEmbeddedCommands(t *testing.T) {
+	const statement = "INSERT INTO t VALUES ('first\n\\restrict example\n\\unrestrict example\nlast');\n"
+	docker := &recordingDocker{output: []byte("-- header\n\\restrict abc\n" + statement + "\\unrestrict abc\n")}
+	local := stack.New("/app", project.NewConfig("notes"), docker)
+	data, err := local.Dump(t.Context(), stack.DumpOptions{Schemas: []string{"public"}, DataOnly: true})
+	require.NoError(t, err)
+	assert.Equal(t, "-- header\n"+statement, string(data))
+}
+
+func TestDumpRefusesAnEmptySchemaList(t *testing.T) {
+	docker := &recordingDocker{}
+	local := stack.New("/app", project.NewConfig("notes"), docker)
+	_, err := local.Dump(t.Context(), stack.DumpOptions{})
+	require.Error(t, err)
+	assert.Empty(t, docker.commands)
 }
