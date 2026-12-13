@@ -97,7 +97,7 @@ func TestRemotePushNamesTheDatabaseItCannotReach(t *testing.T) {
 }
 
 func TestErrorsLoseThePasswordAndTheURL(t *testing.T) {
-	const databaseURL = "postgres://api:p%26ss%2Fword@127.0.0.1/baseveo"
+	const databaseURL = "postgres://api:p%26ss%2Fword@127.0.0.1/baseveo" //nolint:gosec // made-up password
 	remote, err := parseRemoteDatabase(databaseURL, "public")
 	require.NoError(t, err)
 
