@@ -2,7 +2,6 @@
 package command
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -40,6 +39,8 @@ type Environment struct {
 	Now     func() time.Time
 	// Random is crypto/rand.Reader in production.
 	Random io.Reader
+	// Getenv is os.Getenv in production.
+	Getenv func(string) string
 	// WorkingDirectory is the default project root.
 	WorkingDirectory string
 }
@@ -64,7 +65,7 @@ func NewRoot(environment Environment) *cobra.Command {
 	migrationCommand := &cobra.Command{Use: "migration", Short: "Write the project's SQL migrations"}
 	migrationCommand.AddCommand(cli.migrationNewCommand())
 
-	databaseCommand := &cobra.Command{Use: "db", Short: "Apply migrations to the local database, reset it or dump it"}
+	databaseCommand := &cobra.Command{Use: "db", Short: "Apply migrations, reset the local database or dump it"}
 	databaseCommand.AddCommand(cli.pushCommand(), cli.resetCommand(), cli.dumpCommand())
 
 	generateCommand := &cobra.Command{Use: "gen", Short: "Generate code from the database schema"}
@@ -319,54 +320,24 @@ func (cli *cli) connect(ctx context.Context, config project.Config, secrets proj
 	if err != nil {
 		return nil, fmt.Errorf("open local database: %w", err)
 	}
-	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
+	pool, err := openPool(ctx, poolConfig)
 	if err != nil {
-		return nil, fmt.Errorf("open local database: %w", err)
-	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
 		return nil, fmt.Errorf("reach the local database (is the stack started? run baseveo start): %w", err)
 	}
 	return pool, nil
 }
 
-func (cli *cli) push(ctx context.Context, config project.Config, secrets project.Secrets) error {
-	pool, err := cli.connect(ctx, config, secrets)
+// openPool opens a database and checks that it answers.
+func openPool(ctx context.Context, poolConfig *pgxpool.Config) (*pgxpool.Pool, error) {
+	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer pool.Close()
-	files := os.DirFS(filepath.Join(cli.root, filepath.FromSlash(project.MigrationsFolder)))
-	pending, err := migration.Pending(ctx, pool, files)
-	if err != nil {
-		return err
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, err
 	}
-	if len(pending) == 0 {
-		cli.printf("No pending migration.\n")
-		return nil
-	}
-	if err := migration.Push(ctx, pool, files); err != nil {
-		return fmt.Errorf("apply migrations, none was applied: %w", err)
-	}
-	for _, version := range pending {
-		cli.printf("Applied %s\n", version)
-	}
-	return nil
-}
-
-func (cli *cli) pushCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "push",
-		Short: "Apply the pending migrations to the local database",
-		Args:  cobra.NoArgs,
-		RunE: func(command *cobra.Command, _ []string) error {
-			config, secrets, _, err := cli.load()
-			if err != nil {
-				return err
-			}
-			return cli.push(command.Context(), config, secrets)
-		},
-	}
+	return pool, nil
 }
 
 func (cli *cli) resetCommand() *cobra.Command {
@@ -385,12 +356,8 @@ func (cli *cli) resetCommand() *cobra.Command {
 			}
 			if !confirmed {
 				cli.printf("This deletes every row, user and file of the local project %s. Type yes to go on: ", config.ProjectID)
-				answer, err := bufio.NewReader(cli.environment.Stdin).ReadString('\n')
-				if err != nil && !errors.Is(err, io.EOF) {
-					return fmt.Errorf("read the answer: %w", err)
-				}
-				if strings.TrimSpace(answer) != "yes" {
-					return ErrCancelled
+				if err := cli.confirm(); err != nil {
+					return err
 				}
 			}
 			if never, err := neverStarted(local); err != nil {
@@ -403,7 +370,7 @@ func (cli *cli) resetCommand() *cobra.Command {
 			if err := cli.startStack(command.Context(), config, local, source); err != nil {
 				return err
 			}
-			if err := cli.push(command.Context(), config, secrets); err != nil {
+			if err := cli.push(command.Context(), config, secrets, pushOptions{}); err != nil {
 				return err
 			}
 			return cli.seed(command.Context(), config, secrets)
