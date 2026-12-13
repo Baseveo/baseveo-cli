@@ -35,20 +35,25 @@ func Write(root string, files []File) error {
 	return nil
 }
 
-// Load reads the settings and secrets of the project under root.
-func Load(root string) (Config, Secrets, error) {
+// LoadConfig reads the settings of the project under root, without its local secrets.
+func LoadConfig(root string) (Config, error) {
 	data, err := os.ReadFile(filepath.Join(root, ConfigFile)) //nolint:gosec // the user picks their own project root
 	if errors.Is(err, fs.ErrNotExist) {
-		return Config{}, Secrets{}, ErrNotInitialized
+		return Config{}, ErrNotInitialized
 	}
 	if err != nil {
-		return Config{}, Secrets{}, fmt.Errorf("read %s: %w", ConfigFile, err)
+		return Config{}, fmt.Errorf("read %s: %w", ConfigFile, err)
 	}
-	config, err := ParseConfig(data)
+	return ParseConfig(data)
+}
+
+// Load reads the settings and secrets of the project under root.
+func Load(root string) (Config, Secrets, error) {
+	config, err := LoadConfig(root)
 	if err != nil {
 		return Config{}, Secrets{}, err
 	}
-	data, err = os.ReadFile(filepath.Join(root, SecretsFile)) //nolint:gosec // the user picks their own project root
+	data, err := os.ReadFile(filepath.Join(root, SecretsFile)) //nolint:gosec // the user picks their own project root
 	if err != nil {
 		return Config{}, Secrets{}, fmt.Errorf("read %s: %w", SecretsFile, err)
 	}

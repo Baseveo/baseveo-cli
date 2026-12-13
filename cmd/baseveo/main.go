@@ -39,6 +39,7 @@ func run() error {
 		Docker:           stack.ExecDocker{Output: os.Stderr},
 		Now:              time.Now,
 		Random:           rand.Reader,
+		Getenv:           os.Getenv,
 		WorkingDirectory: workingDirectory,
 	}, os.Args[1:])
 }

@@ -17,7 +17,7 @@ Baseveo's Go CLI (`baseveo`). Commands and usage in `README.md`.
 ## Structure
 
 - `cmd/baseveo/main.go` only wires the real environment (`command.Environment`); the version is injected at release: `-ldflags "-X main.version=..."`.
-- `internal/command`: cobra tree, one function per command; everything that leaves the process goes through `Environment` (output, Docker, clock, randomness).
+- `internal/command`: cobra tree, one function per command; everything that leaves the process goes through `Environment` (output, Docker, clock, randomness, environment variables).
 - `internal/project`: `baseveo/config.yaml`, `baseveo/.env`, files created by `init`. Pure part unit-tested, file reading and writing in `files.go`.
 - `internal/stack`: embedded Compose template (`compose.yaml.tmpl`), `Docker` interface, `ExecDocker` that runs the real command.
 - `internal/migration`: migration names, pending migrations, applying them with `baseveo-go/migrate` (`baseveo_migrations` schema).
@@ -27,7 +27,8 @@ Baseveo's Go CLI (`baseveo`). Commands and usage in `README.md`.
 
 - `baseveo/.env` is written with mode `0600` and ignored by git; `init` refuses to overwrite an existing project, so the secrets of a running stack never change.
 - The local stack only publishes the gateway, Postgres and Studio, on `127.0.0.1` only: Studio adds the `service_role` key to what reaches it, with no password.
-- `db reset` asks for `yes` (or `--yes`) before deleting anything.
+- `db reset` asks for `yes` (or `--yes`) before deleting anything, and `db push --remote` before changing the remote database.
+- `BASEVEO_DB_URL` holds a production password: read it from the environment only, never from a flag, and pass every error of a remote command through `remoteDatabase.redact`.
 - Every database connection goes through `project.PoolConfig`, which sets `search_path` to the exposed schema: otherwise `"$user"` can send tables without a schema out of the API's reach (the `baseveo` superuser has the same name as the internal `baseveo` schema).
 - No service or CLI command connects as a superuser: services use `baseveo_api`, `baseveo_auth` or `baseveo_realtime`, `db push`, `db reset`, `db dump` and `gen types` use `baseveo_api`. The superuser is only used by `10-baseveo-users.sh`, which `start` runs every time.
 - Keep the dump schema policy in `internal/stack/dump.go` (`ApplicationSchemas`). Always exclude the service, migration, Studio, extension and PostgreSQL schemas listed there, even for explicit selections. Never call pg_dump with an empty selection.
