@@ -1,5 +1,6 @@
 # Runs when a version tag (v1.2.3, v1.2.3-rc.1) is pushed: builds the CLI for every platform
-# and publishes a GitHub release with the binaries and their checksums.
+# and publishes a GitHub release with the binaries, their checksums, and notes built from the
+# commits since the previous version.
 name: release
 
 on:
@@ -18,8 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # The whole history and its tags: the notes list the commits since the previous version.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       # No cache: the binaries are published, and a cache written by another workflow could
       # slip into them.
@@ -32,11 +35,9 @@ jobs:
       - run: make release VERSION="$VERSION"
         env:
           VERSION: ${{ github.ref_name }}
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ github.ref_name }}
-        run: |
-          prerelease=
-          case "$VERSION" in *-*) prerelease=--prerelease ;; esac
-          gh release create "$VERSION" dist/"$VERSION"/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes $prerelease
+      # The upgrade notes of the whole version are added on top by scripts/release.sh of
+      # Baseveo/.github.
+      - uses: Baseveo/.github/actions/release-notes@66a8799f754b8c34312f24813d2266fda6dfb953 # main, 2026-12-14
+        with:
+          token: ${{ github.token }}
+          files: dist/${{ github.ref_name }}
