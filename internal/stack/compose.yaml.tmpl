@@ -14,6 +14,7 @@ services:
       API_DB_PASSWORD: ${API_DB_PASSWORD:?missing in baseveo/.env}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?missing in baseveo/.env}
       REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?missing in baseveo/.env}
+      AUTHENTICATOR_DB_PASSWORD: ${AUTHENTICATOR_DB_PASSWORD:?missing in baseveo/.env}
     # Logical replication feeds the realtime service.
     command: ["postgres", "-c", "wal_level=logical"]
     # Published on the loopback only, for baseveo db push and gen types.
@@ -82,9 +83,11 @@ services:
       PORT: "8002"
       # Requests without it are refused, whatever identity headers they carry.
       GATEWAY_SECRET: ${REST_SERVICE_SECRET:?missing in baseveo/.env}
-      # Owner of the database and member of anon, authenticated and service_role, which
-      # 10-baseveo-users.sh creates.
-      DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      # Requests run from baseveo_authenticator, which can only switch to anon, authenticated
+      # and service_role; the owner of the database only runs the migrations. Both users are
+      # created by 10-baseveo-users.sh.
+      DATABASE_URL: postgres://baseveo_authenticator:${AUTHENTICATOR_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      OWNER_DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       DB_SCHEMA: {{.Schema}}
     depends_on:
       postgres:
@@ -96,8 +99,11 @@ services:
       PORT: "8003"
       # Requests without it are refused, whatever identity headers they carry.
       GATEWAY_SECRET: ${REALTIME_SERVICE_SECRET:?missing in baseveo/.env}
-      # Acts as baseveo_api, with the REPLICATION attribute that baseveo_api does not have.
-      DATABASE_URL: postgres://baseveo_realtime:${REALTIME_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      # Visibility checks run from baseveo_authenticator. The owner URL acts as baseveo_api, with
+      # the REPLICATION attribute that baseveo_api does not have, for the migrations and the
+      # change stream.
+      DATABASE_URL: postgres://baseveo_authenticator:${AUTHENTICATOR_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      OWNER_DATABASE_URL: postgres://baseveo_realtime:${REALTIME_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       JWT_PUBLIC_KEYS: ${JWT_PUBLIC_KEYS:?missing in baseveo/.env}
       DB_SCHEMA: {{.Schema}}
     depends_on:
@@ -110,7 +116,10 @@ services:
       PORT: "8004"
       # Requests without it are refused, whatever identity headers they carry.
       GATEWAY_SECRET: ${STORAGE_SERVICE_SECRET:?missing in baseveo/.env}
-      DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      # Caller work runs from baseveo_authenticator; the owner runs the migrations and the
+      # service's own queries.
+      DATABASE_URL: postgres://baseveo_authenticator:${AUTHENTICATOR_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      OWNER_DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       STORAGE_PATH: /data
     volumes:
       - storage-data:/data

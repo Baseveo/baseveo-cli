@@ -162,10 +162,12 @@ type Secrets struct {
 	// PostgresPassword is the superuser's, which only creates the users below.
 	PostgresPassword string
 	// Passwords of the users the services connect as, none of them a superuser: baseveo_api
-	// (rest, storage, meta and this CLI), baseveo_auth and baseveo_realtime.
-	APIDatabasePassword      string
-	AuthDatabasePassword     string
-	RealtimeDatabasePassword string
+	// (meta, this CLI, and the migrations of rest and storage), baseveo_auth, baseveo_realtime,
+	// and baseveo_authenticator, the login role the requests of rest, storage and realtime run from.
+	APIDatabasePassword           string
+	AuthDatabasePassword          string
+	RealtimeDatabasePassword      string
+	AuthenticatorDatabasePassword string
 	// JWTSigningKey signs access tokens and only auth gets it; JWTPublicKeys, derived from it,
 	// lets the gateway and realtime verify them.
 	JWTSigningKey  string
@@ -215,6 +217,7 @@ var secretSpecs = []secretSpec{
 	{name: "API_DB_PASSWORD", kind: password, addedLater: true},
 	{name: "AUTH_DB_PASSWORD", kind: password, addedLater: true},
 	{name: "REALTIME_DB_PASSWORD", kind: password, addedLater: true},
+	{name: "AUTHENTICATOR_DB_PASSWORD", kind: password, addedLater: true},
 	// They replaced JWT_SECRET, which projects created before hybrid signing keys still hold unused.
 	// JWT_PUBLIC_KEYS is derived from JWT_SIGNING_KEY, so it must come after it.
 	{name: "JWT_SIGNING_KEY", kind: signingKey, addedLater: true},
@@ -231,20 +234,21 @@ var secretSpecs = []secretSpec{
 
 func (secrets *Secrets) byName() map[string]*string {
 	return map[string]*string{
-		"POSTGRES_PASSWORD":       &secrets.PostgresPassword,
-		"API_DB_PASSWORD":         &secrets.APIDatabasePassword,
-		"AUTH_DB_PASSWORD":        &secrets.AuthDatabasePassword,
-		"REALTIME_DB_PASSWORD":    &secrets.RealtimeDatabasePassword,
-		"JWT_SIGNING_KEY":         &secrets.JWTSigningKey,
-		"JWT_PUBLIC_KEYS":         &secrets.JWTPublicKeys,
-		"ANON_KEY":                &secrets.AnonKey,
-		"SERVICE_ROLE_KEY":        &secrets.ServiceRoleKey,
-		"AUTH_SERVICE_SECRET":     &secrets.AuthServiceSecret,
-		"REST_SERVICE_SECRET":     &secrets.RestServiceSecret,
-		"REALTIME_SERVICE_SECRET": &secrets.RealtimeServiceSecret,
-		"STORAGE_SERVICE_SECRET":  &secrets.StorageServiceSecret,
-		"META_SERVICE_SECRET":     &secrets.MetaServiceSecret,
-		"MFA_ENCRYPTION_KEY":      &secrets.MFAEncryptionKey,
+		"POSTGRES_PASSWORD":         &secrets.PostgresPassword,
+		"API_DB_PASSWORD":           &secrets.APIDatabasePassword,
+		"AUTH_DB_PASSWORD":          &secrets.AuthDatabasePassword,
+		"REALTIME_DB_PASSWORD":      &secrets.RealtimeDatabasePassword,
+		"AUTHENTICATOR_DB_PASSWORD": &secrets.AuthenticatorDatabasePassword,
+		"JWT_SIGNING_KEY":           &secrets.JWTSigningKey,
+		"JWT_PUBLIC_KEYS":           &secrets.JWTPublicKeys,
+		"ANON_KEY":                  &secrets.AnonKey,
+		"SERVICE_ROLE_KEY":          &secrets.ServiceRoleKey,
+		"AUTH_SERVICE_SECRET":       &secrets.AuthServiceSecret,
+		"REST_SERVICE_SECRET":       &secrets.RestServiceSecret,
+		"REALTIME_SERVICE_SECRET":   &secrets.RealtimeServiceSecret,
+		"STORAGE_SERVICE_SECRET":    &secrets.StorageServiceSecret,
+		"META_SERVICE_SECRET":       &secrets.MetaServiceSecret,
+		"MFA_ENCRYPTION_KEY":        &secrets.MFAEncryptionKey,
 	}
 }
 

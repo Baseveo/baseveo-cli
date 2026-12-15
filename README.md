@@ -20,13 +20,14 @@ baseveo start     # runs the project's stack and prints its URL and keys
 - `baseveo/.env`, mode `0600` and ignored by git: Postgres passwords, the key pair that signs access tokens (`JWT_SIGNING_KEY`, for auth only, and `JWT_PUBLIC_KEYS`, for auth, gateway and realtime), `anon` and `service_role` keys, the gateway's secrets for each service, the `MFA_ENCRYPTION_KEY` that encrypts second factors (for auth only), all drawn at random for this project;
 - `baseveo/.gitignore`, `baseveo/migrations/` and `baseveo/seed.sql`, sample rows that `db reset` loads (only comments at first).
 
-No service connects to Postgres as a superuser. `start` first runs Postgres, then the `10-baseveo-users.sh` script (the same as in `baseveo-infra`), which creates the `anon`, `authenticated` and `service_role` roles and three users:
+No service connects to Postgres as a superuser. `start` first runs Postgres, then the `10-baseveo-users.sh` script (the same as in `baseveo-infra`), which creates the `anon`, `authenticated` and `service_role` roles and four users:
 
-- `baseveo_api` (rest, storage, meta, as well as `db push` and `gen types`): owner of the database. Studio's SQL editor acts as this user: it reads neither the `auth` schema nor the server's files, and runs no programs;
+- `baseveo_authenticator` (requests of rest, storage and realtime): `NOINHERIT`, a member of `anon`, `authenticated` and `service_role` only, owning nothing. Each request switches from it to the caller's role, so a `RESET ROLE` in a policy or function returns to it, never to the owner of your tables;
+- `baseveo_api` (meta, the migrations of rest and storage, storage's own queries, as well as `db push` and `gen types`): owner of the database. Studio's SQL editor acts as this user: it reads neither the `auth` schema nor the server's files, and runs no programs;
 - `baseveo_auth` (auth): owner of the `auth` schema only;
-- `baseveo_realtime` (realtime): acts as `baseveo_api`, with the additional `REPLICATION` attribute.
+- `baseveo_realtime` (migrations and change stream of realtime): acts as `baseveo_api`, with the additional `REPLICATION` attribute.
 
-The `baseveo` superuser (`POSTGRES_PASSWORD`) is only used by this script. The script runs again on every `start`: on a project created before these users existed, `start` creates them and transfers the superuser's objects to them. The passwords in `baseveo/.env` are also reapplied on every `start`.
+The `baseveo` superuser (`POSTGRES_PASSWORD`) is only used by this script. The script runs again on every `start`: on a project created before these users existed, `start` draws the missing passwords into `baseveo/.env`, creates the users and transfers the superuser's objects to them. The passwords in `baseveo/.env` are also reapplied on every `start`.
 
 Each service only accepts requests that carry its own secret, which only the gateway sends it (`AUTH_SERVICE_SECRET`, `REST_SERVICE_SECRET`, `REALTIME_SERVICE_SECRET`, `STORAGE_SERVICE_SECRET`, `META_SERVICE_SECRET`): a forged identity header sent directly to a service gets 401.
 
