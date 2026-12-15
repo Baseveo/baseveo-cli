@@ -146,14 +146,15 @@ func TestNewSecretsFailsWithoutRandomness(t *testing.T) {
 // complete holds a value for every secret.
 var complete = project.Secrets{
 	PostgresPassword: "p", APIDatabasePassword: "api", AuthDatabasePassword: "auth", RealtimeDatabasePassword: "realtime",
-	JWTSigningKey: "signing", JWTPublicKeys: "public", AnonKey: "a", ServiceRoleKey: "s",
+	AuthenticatorDatabasePassword: "authenticator",
+	JWTSigningKey:                 "signing", JWTPublicKeys: "public", AnonKey: "a", ServiceRoleKey: "s",
 	AuthServiceSecret: "auth-gateway", RestServiceSecret: "rest-gateway", RealtimeServiceSecret: "realtime-gateway",
 	StorageServiceSecret: "storage-gateway", MetaServiceSecret: "meta-gateway", MFAEncryptionKey: "mfa",
 }
 
 // addedLater are the secrets that projects created by the first CLI releases lack.
 var addedLater = []string{
-	"API_DB_PASSWORD", "AUTH_DB_PASSWORD", "REALTIME_DB_PASSWORD", "JWT_SIGNING_KEY", "JWT_PUBLIC_KEYS",
+	"API_DB_PASSWORD", "AUTH_DB_PASSWORD", "REALTIME_DB_PASSWORD", "AUTHENTICATOR_DB_PASSWORD", "JWT_SIGNING_KEY", "JWT_PUBLIC_KEYS",
 	"AUTH_SERVICE_SECRET", "REST_SERVICE_SECRET", "REALTIME_SERVICE_SECRET", "STORAGE_SERVICE_SECRET", "META_SERVICE_SECRET",
 	"MFA_ENCRYPTION_KEY",
 }
@@ -190,7 +191,7 @@ func TestCompleteSecretsDrawsOnlyTheMissingSecrets(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{
-		"JWT_SIGNING_KEY", "JWT_PUBLIC_KEYS", "AUTH_SERVICE_SECRET", "REALTIME_SERVICE_SECRET", "STORAGE_SERVICE_SECRET",
+		"AUTHENTICATOR_DB_PASSWORD", "JWT_SIGNING_KEY", "JWT_PUBLIC_KEYS", "AUTH_SERVICE_SECRET", "REALTIME_SERVICE_SECRET", "STORAGE_SERVICE_SECRET",
 		"META_SERVICE_SECRET", "MFA_ENCRYPTION_KEY",
 	}, added)
 	assert.Regexp(t, `^[A-Za-z0-9_-]{64}$`, completed.AuthServiceSecret)
