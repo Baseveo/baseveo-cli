@@ -108,6 +108,9 @@ func (cli *cli) pushToRemote(ctx context.Context, remote remoteDatabase, options
 	if !isBaseveo {
 		return errNotBaseveo
 	}
+	if err := migration.CheckTarget(ctx, pool); err != nil {
+		return err
+	}
 	return cli.pushTo(ctx, pool, options)
 }
 

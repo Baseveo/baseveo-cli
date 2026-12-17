@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"github.com/baseveo/baseveo-go/migrate"
 
 	"github.com/baseveo/baseveo-cli/internal/command"
+	"github.com/baseveo/baseveo-cli/internal/migration"
 	"github.com/baseveo/baseveo-cli/internal/project"
 	"github.com/baseveo/baseveo-cli/internal/stack"
 )
@@ -89,8 +91,25 @@ func TestRemotePush(t *testing.T) {
 	require.ErrorContains(t, err, "this database has no baseveo schema")
 	require.False(t, exists("baseveo_migrations.schema_migrations"))
 
-	// What the services do when they start.
-	require.NoError(t, migrate.Run(t.Context(), pool, migrate.Plan{Schema: "rest", Files: fstest.MapFS{}, EnsureRoles: true}))
+	// What the services do when they start, as baseveo_platform: the helpers belong to it.
+	platformConfig, err := project.PoolConfig(userURL(t, databaseURL, "baseveo_platform", secrets.PlatformDatabasePassword), config.Database.Schema)
+	require.NoError(t, err)
+	platform, err := pgxpool.NewWithConfig(t.Context(), platformConfig)
+	require.NoError(t, err)
+	t.Cleanup(platform.Close)
+	require.NoError(t, migrate.Run(t.Context(), platform, migrate.Plan{Schema: "rest", Files: fstest.MapFS{}, EnsureRoles: true}))
+	// A server newer than this CLI: its helper differs from the one roles.sql would write.
+	_, err = platform.Exec(t.Context(), `CREATE OR REPLACE FUNCTION baseveo.role() RETURNS text
+		LANGUAGE sql STABLE AS $$ SELECT 'from a newer server' $$`)
+	require.NoError(t, err)
+	helpers := func() string {
+		var state string
+		require.NoError(t, pool.QueryRow(t.Context(), `
+			SELECT string_agg(format('%s %s %s %s', oid::regprocedure, proowner::regrole, proacl, md5(pg_get_functiondef(oid))), E'\n' ORDER BY oid::regprocedure::text)
+			FROM pg_proc WHERE pronamespace = 'baseveo'::regnamespace`).Scan(&state))
+		return state
+	}
+	serverHelpers := helpers()
 
 	_, err = run("", "db", "push", "--remote", "--yes")
 	require.ErrorContains(t, err, "none was applied")
@@ -123,9 +142,61 @@ func TestRemotePush(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "No pending migration.\n", output)
 	}
+	// The push left the server's helpers as they were, and the project's grants work.
+	require.Equal(t, serverHelpers, helpers())
+	var granted bool
+	require.NoError(t, pool.QueryRow(t.Context(), "SELECT has_table_privilege('anon', 'public.items', 'SELECT')").Scan(&granted))
+	require.True(t, granted)
+
+	write("20261213120000_more.sql", "CREATE TABLE more_items (id int); GRANT SELECT ON more_items TO authenticated;")
+	// An older CLI runs roles.sql before the migrations, in the same transaction: nothing applies.
+	err = migrate.Run(t.Context(), pool, migrate.Plan{
+		Schema:      "baseveo_migrations",
+		Files:       os.DirFS(filepath.Join(root, filepath.FromSlash(project.MigrationsFolder))),
+		EnsureRoles: true,
+	})
+	require.ErrorContains(t, err, "permission denied for schema baseveo")
+	require.False(t, exists("public.more_items"))
+	require.Equal(t, serverHelpers, helpers())
+
+	// A superuser connection could change the platform's objects: refused, even with --yes.
+	apiURL := databaseURL
+	databaseURL = userURL(t, apiURL, "baseveo", secrets.PostgresPassword)
+	_, err = run("", "db", "push", "--remote", "--yes")
+	require.ErrorIs(t, err, migration.ErrSuperuser)
+	require.False(t, exists("public.more_items"))
+
+	// A server whose guard is off is refused too, even for a dry run.
+	superuser, err := pgxpool.New(t.Context(), databaseURL)
+	require.NoError(t, err)
+	t.Cleanup(superuser.Close)
+	_, err = superuser.Exec(t.Context(), "ALTER EVENT TRIGGER baseveo_guard_ddl DISABLE")
+	require.NoError(t, err)
+	databaseURL = apiURL
+	for _, arguments := range [][]string{{"db", "push", "--remote", "--yes"}, {"db", "push", "--remote", "--dry-run"}} {
+		_, err = run("", arguments...)
+		require.ErrorIs(t, err, migration.ErrUnprotectedServer)
+	}
+	require.False(t, exists("public.more_items"))
+	_, err = superuser.Exec(t.Context(), "ALTER EVENT TRIGGER baseveo_guard_ddl ENABLE ALWAYS")
+	require.NoError(t, err)
+
+	output, err = run("", "db", "push", "--remote", "--yes")
+	require.NoError(t, err)
+	require.Contains(t, output, "Applied 20261213120000_more.sql\n")
+	require.Equal(t, serverHelpers, helpers())
 
 	databaseURL = strings.Replace(databaseURL, secrets.APIDatabasePassword, "wrong-password", 1)
 	_, err = run("", "db", "push", "--remote")
 	require.ErrorContains(t, err, "is the SSH tunnel open?")
 	require.NotContains(t, err.Error(), "wrong-password")
+}
+
+// userURL is databaseURL with another user and password.
+func userURL(t *testing.T, databaseURL, user, password string) string {
+	t.Helper()
+	address, err := url.Parse(databaseURL)
+	require.NoError(t, err)
+	address.User = url.UserPassword(user, password)
+	return address.String()
 }

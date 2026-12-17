@@ -109,9 +109,9 @@ func TestEachServiceConnectsToPostgresAsItsOwnUser(t *testing.T) {
 		wantOwner string
 	}{
 		{service: "auth", wantURL: "postgres://baseveo_auth:${AUTH_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable"},
-		{service: "rest", wantURL: loginRole, wantOwner: "postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable"},
+		{service: "rest", wantURL: loginRole, wantOwner: "postgres://baseveo_platform:${PLATFORM_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable"},
 		{service: "realtime", wantURL: loginRole, wantOwner: "postgres://baseveo_realtime:${REALTIME_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable"},
-		{service: "storage", wantURL: loginRole, wantOwner: "postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable"},
+		{service: "storage", wantURL: loginRole, wantOwner: "postgres://baseveo_platform:${PLATFORM_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable"},
 		{service: "meta", wantURL: "postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable"},
 	}
 	parsed := render(t, stack.Images{Tag: "latest"})
@@ -233,7 +233,7 @@ func TestTokenVerifyingServicesGetThePublicKeys(t *testing.T) {
 func TestPostgresGetsThePasswordsTheUsersScriptRequires(t *testing.T) {
 	postgres := render(t, stack.Images{Tag: "latest"}).Services["postgres"]
 
-	for _, name := range []string{"API_DB_PASSWORD", "AUTH_DB_PASSWORD", "REALTIME_DB_PASSWORD", "AUTHENTICATOR_DB_PASSWORD"} {
+	for _, name := range []string{"API_DB_PASSWORD", "AUTH_DB_PASSWORD", "REALTIME_DB_PASSWORD", "AUTHENTICATOR_DB_PASSWORD", "PLATFORM_DB_PASSWORD"} {
 		assert.Contains(t, string(stack.UsersScript), "${"+name+":?", name)
 		assert.Equal(t, "${"+name+":?missing in baseveo/.env}", postgres.Environment[name])
 	}

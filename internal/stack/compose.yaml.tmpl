@@ -15,6 +15,7 @@ services:
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:?missing in baseveo/.env}
       REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?missing in baseveo/.env}
       AUTHENTICATOR_DB_PASSWORD: ${AUTHENTICATOR_DB_PASSWORD:?missing in baseveo/.env}
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?missing in baseveo/.env}
     # Logical replication feeds the realtime service.
     command: ["postgres", "-c", "wal_level=logical"]
     # Published on the loopback only, for baseveo db push and gen types.
@@ -84,10 +85,10 @@ services:
       # Requests without it are refused, whatever identity headers they carry.
       GATEWAY_SECRET: ${REST_SERVICE_SECRET:?missing in baseveo/.env}
       # Requests run from baseveo_authenticator, which can only switch to anon, authenticated
-      # and service_role; the owner of the database only runs the migrations. Both users are
-      # created by 10-baseveo-users.sh.
+      # and service_role; baseveo_platform, owner of the internal schemas, only runs the
+      # migrations. Both users are created by 10-baseveo-users.sh.
       DATABASE_URL: postgres://baseveo_authenticator:${AUTHENTICATOR_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
-      OWNER_DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      OWNER_DATABASE_URL: postgres://baseveo_platform:${PLATFORM_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       DB_SCHEMA: {{.Schema}}
     depends_on:
       postgres:
@@ -116,10 +117,10 @@ services:
       PORT: "8004"
       # Requests without it are refused, whatever identity headers they carry.
       GATEWAY_SECRET: ${STORAGE_SERVICE_SECRET:?missing in baseveo/.env}
-      # Caller work runs from baseveo_authenticator; the owner runs the migrations and the
-      # service's own queries.
+      # Caller work runs from baseveo_authenticator; baseveo_platform, owner of the internal
+      # schemas, runs the migrations and the service's own queries.
       DATABASE_URL: postgres://baseveo_authenticator:${AUTHENTICATOR_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
-      OWNER_DATABASE_URL: postgres://baseveo_api:${API_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      OWNER_DATABASE_URL: postgres://baseveo_platform:${PLATFORM_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
       STORAGE_PATH: /data
     volumes:
       - storage-data:/data

@@ -92,7 +92,7 @@ func TestDumpAndReset(t *testing.T) {
 	_, err = pool.Exec(t.Context(), "INSERT INTO billing.lines VALUES (1)")
 	require.NoError(t, err)
 	pool.Close()
-	for _, schema := range []string{"auth", "storage", "realtime", "rest", "baseveo", "baseveo_studio", "baseveo_migrations", "cron", "pg_catalog", "information_schema", "*"} {
+	for _, schema := range []string{"auth", "storage", "realtime", "rest", "baseveo", "baseveo_guard", "baseveo_studio", "baseveo_migrations", "cron", "pg_catalog", "information_schema", "*"} {
 		require.ErrorContains(t, run("db", "dump", "--schema", schema), "not an application schema")
 	}
 	migration := filepath.Join(root, project.MigrationsFolder, "20261212120000_dump.sql")
