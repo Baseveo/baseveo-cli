@@ -162,12 +162,14 @@ type Secrets struct {
 	// PostgresPassword is the superuser's, which only creates the users below.
 	PostgresPassword string
 	// Passwords of the users the services connect as, none of them a superuser: baseveo_api
-	// (meta, this CLI, and the migrations of rest and storage), baseveo_auth, baseveo_realtime,
-	// and baseveo_authenticator, the login role the requests of rest, storage and realtime run from.
+	// (meta and this CLI), baseveo_auth, baseveo_realtime, baseveo_authenticator, the login role
+	// the requests of rest, storage and realtime run from, and baseveo_platform, owner of the
+	// internal schemas, for the migrations of rest and storage.
 	APIDatabasePassword           string
 	AuthDatabasePassword          string
 	RealtimeDatabasePassword      string
 	AuthenticatorDatabasePassword string
+	PlatformDatabasePassword      string
 	// JWTSigningKey signs access tokens and only auth gets it; JWTPublicKeys, derived from it,
 	// lets the gateway and realtime verify them.
 	JWTSigningKey  string
@@ -218,6 +220,7 @@ var secretSpecs = []secretSpec{
 	{name: "AUTH_DB_PASSWORD", kind: password, addedLater: true},
 	{name: "REALTIME_DB_PASSWORD", kind: password, addedLater: true},
 	{name: "AUTHENTICATOR_DB_PASSWORD", kind: password, addedLater: true},
+	{name: "PLATFORM_DB_PASSWORD", kind: password, addedLater: true},
 	// They replaced JWT_SECRET, which projects created before hybrid signing keys still hold unused.
 	// JWT_PUBLIC_KEYS is derived from JWT_SIGNING_KEY, so it must come after it.
 	{name: "JWT_SIGNING_KEY", kind: signingKey, addedLater: true},
@@ -239,6 +242,7 @@ func (secrets *Secrets) byName() map[string]*string {
 		"AUTH_DB_PASSWORD":          &secrets.AuthDatabasePassword,
 		"REALTIME_DB_PASSWORD":      &secrets.RealtimeDatabasePassword,
 		"AUTHENTICATOR_DB_PASSWORD": &secrets.AuthenticatorDatabasePassword,
+		"PLATFORM_DB_PASSWORD":      &secrets.PlatformDatabasePassword,
 		"JWT_SIGNING_KEY":           &secrets.JWTSigningKey,
 		"JWT_PUBLIC_KEYS":           &secrets.JWTPublicKeys,
 		"ANON_KEY":                  &secrets.AnonKey,

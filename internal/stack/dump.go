@@ -16,7 +16,7 @@ import (
 func ApplicationSchemas(ctx context.Context, pool *pgxpool.Pool, requested []string) ([]string, error) {
 	rows, err := pool.Query(ctx, `
  SELECT n.nspname FROM pg_catalog.pg_namespace n
- WHERE n.nspname NOT IN ('auth','storage','realtime','rest','baseveo',
+ WHERE n.nspname NOT IN ('auth','storage','realtime','rest','baseveo','baseveo_guard',
  'baseveo_migrations','baseveo_studio','information_schema','cron')
  AND left(n.nspname,3) <> 'pg_'
  AND NOT EXISTS (SELECT FROM pg_catalog.pg_extension e

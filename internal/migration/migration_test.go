@@ -48,3 +48,31 @@ func TestFileNameRefusesNamesThatAreNotPlain(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoteTargetMustNotReachThePlatformObjects(t *testing.T) {
+	tests := []struct {
+		name   string
+		target migration.Target
+		want   error
+	}{
+		{name: "superuser", target: migration.Target{Superuser: true, Protected: true}, want: migration.ErrSuperuser},
+		{name: "member of the platform user", target: migration.Target{ActsAsPlatform: true, Protected: true}, want: migration.ErrActsAsPlatform},
+		{name: "server without the guard", target: migration.Target{}, want: migration.ErrUnprotectedServer},
+		{name: "superuser on a server without the guard", target: migration.Target{Superuser: true}, want: migration.ErrSuperuser},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := test.target.Check()
+
+			assert.ErrorIs(t, err, test.want)
+		})
+	}
+}
+
+func TestRemoteTargetAcceptsTheProjectOwnerOfAProtectedServer(t *testing.T) {
+	target := migration.Target{Protected: true}
+
+	err := target.Check()
+
+	assert.NoError(t, err)
+}

@@ -20,12 +20,15 @@ baseveo start     # runs the project's stack and prints its URL and keys
 - `baseveo/.env`, mode `0600` and ignored by git: Postgres passwords, the key pair that signs access tokens (`JWT_SIGNING_KEY`, for auth only, and `JWT_PUBLIC_KEYS`, for auth, gateway and realtime), `anon` and `service_role` keys, the gateway's secrets for each service, the `MFA_ENCRYPTION_KEY` that encrypts second factors (for auth only), all drawn at random for this project;
 - `baseveo/.gitignore`, `baseveo/migrations/` and `baseveo/seed.sql`, sample rows that `db reset` loads (only comments at first).
 
-No service connects to Postgres as a superuser. `start` first runs Postgres, then the `10-baseveo-users.sh` script (the same as in `baseveo-infra`), which creates the `anon`, `authenticated` and `service_role` roles and four users:
+No service connects to Postgres as a superuser. `start` first runs Postgres, then the `10-baseveo-users.sh` script (the same as in `baseveo-infra`), which creates the `anon`, `authenticated` and `service_role` roles and five users:
 
 - `baseveo_authenticator` (requests of rest, storage and realtime): `NOINHERIT`, a member of `anon`, `authenticated` and `service_role` only, owning nothing. Each request switches from it to the caller's role, so a `RESET ROLE` in a policy or function returns to it, never to the owner of your tables;
-- `baseveo_api` (meta, the migrations of rest and storage, storage's own queries, as well as `db push` and `gen types`): owner of the database. Studio's SQL editor acts as this user: it reads neither the `auth` schema nor the server's files, and runs no programs;
+- `baseveo_platform` (migrations of rest and storage, storage's own queries): owner of the internal schemas (`baseveo`, `rest`, `storage`, `realtime`) and of the `baseveo.*` helpers that policies call;
+- `baseveo_api` (meta, `db push`, `db dump` and `gen types`): owner of the database, of `storage.objects` and `realtime.messages`, where your migrations write policies, and of the `baseveo_realtime` publication. Studio's SQL editor acts as this user: it reads neither the `auth` schema nor the server's files, and runs no programs;
 - `baseveo_auth` (auth): owner of the `auth` schema only;
-- `baseveo_realtime` (migrations and change stream of realtime): acts as `baseveo_api`, with the additional `REPLICATION` attribute.
+- `baseveo_realtime` (migrations and change stream of realtime): acts as `baseveo_platform`, with the additional `REPLICATION` attribute.
+
+The script also installs the `baseveo_guard` event triggers: your migrations and Studio may add policies, grants and comments to the internal tables, and nothing else. The services install the roles and the `baseveo.*` helpers when they start; `db push` never does, so a CLI older or newer than the server cannot replace them.
 
 The `baseveo` superuser (`POSTGRES_PASSWORD`) is only used by this script. The script runs again on every `start`: on a project created before these users existed, `start` draws the missing passwords into `baseveo/.env`, creates the users and transfers the superuser's objects to them. The passwords in `baseveo/.env` are also reapplied on every `start`.
 
@@ -70,7 +73,9 @@ baseveo db push --remote --dry-run
 baseveo db push --remote
 ```
 
-The command shows the database and the pending migrations, then asks for `yes`; `--yes` skips the question, for CI. It refuses a database without the `baseveo` schema, and a connection to another machine without `sslmode=require`, `verify-ca` or `verify-full`; prefer `verify-full`, the only one that also checks the server's name.
+The command shows the database and the pending migrations, then asks for `yes`; `--yes` skips the question, for CI. It refuses a database without the `baseveo` schema, and a connection to another machine without `sslmode=require`, `verify-ca` or `verify-full`; prefer `verify-full`, the only one that also checks the server's name. Before anything else, even with `--yes` or `--dry-run`, it refuses a superuser, a member of `baseveo_platform`, and a server that does not protect its internal objects yet: [upgrade the server](https://github.com/Baseveo/baseveo-infra#upgrading-an-existing-volume) first. A connection that you deliberately open as the superuser with another tool bypasses every protection.
+
+Releases up to v0.10.0 ran their own copy of the helpers on every remote push. On an upgraded server they are refused before applying anything; on a server that was not upgraded, they can still replace its helpers. Uninstall them from your machines and CI images once your servers are upgraded.
 
 Back up the server first: the transaction undoes a migration that fails, not one that drops the wrong column. `seed.sql` is never loaded on a server.
 
