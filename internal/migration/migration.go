@@ -48,50 +48,43 @@ const Template = `-- Write the schema change here. It runs once, in one transact
 --     USING (owner = baseveo.user_id()) WITH CHECK (owner = baseveo.user_id());
 `
 
-// Pending lists the migrations in files that the database has not applied yet.
-func Pending(ctx context.Context, pool *pgxpool.Pool, files fs.FS) ([]string, error) {
-	versions, err := migrate.Versions(migrate.Plan{Schema: Schema, Files: files})
+// Pending lists the migrations in files that the database has not applied yet, with the digest
+// of each: the batch db push shows, then passes to Push. It writes nothing. A migration whose
+// file changed after it was applied is refused here, before any question: the same diagnostic
+// for a local or remote push, a dry run or --yes.
+func Pending(ctx context.Context, pool *pgxpool.Pool, files fs.FS) ([]migrate.Migration, error) {
+	entries, err := migrate.Status(ctx, pool, migrate.Plan{Schema: Schema, Files: files})
 	if err != nil {
 		return nil, err
 	}
-	var exists bool
-	err = pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", Schema+".schema_migrations").Scan(&exists)
-	if err != nil {
-		return nil, fmt.Errorf("read applied migrations: %w", err)
-	}
-	if !exists {
-		return versions, nil
-	}
-	rows, err := pool.Query(ctx, "SELECT version FROM "+Schema+".schema_migrations")
-	if err != nil {
-		return nil, fmt.Errorf("read applied migrations: %w", err)
-	}
-	applied := map[string]bool{}
-	for rows.Next() {
-		var version string
-		if err := rows.Scan(&version); err != nil {
-			rows.Close()
-			return nil, fmt.Errorf("read applied migrations: %w", err)
+	var pending []migrate.Migration
+	var changed []string
+	for _, entry := range entries {
+		switch entry.State {
+		case migrate.StatePending:
+			pending = append(pending, migrate.Migration{Version: entry.Version, Digest: entry.Digest})
+		case migrate.StateChanged:
+			changed = append(changed, entry.Version)
 		}
-		applied[version] = true
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read applied migrations: %w", err)
-	}
-	var pending []string
-	for _, version := range versions {
-		if !applied[version] {
-			pending = append(pending, version)
-		}
+	if len(changed) > 0 {
+		return nil, fmt.Errorf("%w: %s: put the applied content back and write the change in a new migration",
+			migrate.ErrChanged, strings.Join(changed, ", "))
 	}
 	return pending, nil
 }
 
-// Push applies the pending migrations in files, all in one transaction. It never runs
-// roles.sql: the server installs the roles and the baseveo.* helpers, and an older copy of them
-// here would replace the server's own (the local stack's services install them at start).
-func Push(ctx context.Context, pool *pgxpool.Pool, files fs.FS) error {
-	return migrate.Run(ctx, pool, migrate.Plan{Schema: Schema, Files: files})
+// Push applies the confirmed batch, all in one transaction, and only if it is still exactly
+// what is pending: a file edited or added, or a migration applied by someone else since Pending,
+// returns migrate.ErrPlanChanged and applies nothing. It never runs roles.sql: the server
+// installs the roles and the baseveo.* helpers, and an older copy of them here would replace the
+// server's own (the local stack's services install them at start).
+func Push(ctx context.Context, pool *pgxpool.Pool, files fs.FS, confirmed []migrate.Migration) error {
+	if confirmed == nil {
+		// A nil Expected would skip the check: an empty batch expects nothing pending.
+		confirmed = []migrate.Migration{}
+	}
+	return migrate.Run(ctx, pool, migrate.Plan{Schema: Schema, Files: files, Expected: confirmed})
 }
 
 var (

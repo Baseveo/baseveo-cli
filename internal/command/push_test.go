@@ -3,6 +3,7 @@ package command
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/baseveo/baseveo-go/migrate"
 
 	"github.com/baseveo/baseveo-cli/internal/project"
 )
@@ -111,13 +114,16 @@ func TestErrorsLoseThePasswordAndTheURL(t *testing.T) {
 func TestPendingMigrationsAreConfirmedOnlyForARemoteDatabase(t *testing.T) {
 	const (
 		target   = "api@127.0.0.1:54329/baseveo"
-		list     = "Pending migrations:\n  1_create.sql\n  2_add.sql\n"
+		list     = "Pending migrations:\n  1_create.sql  sha256 aaaaaaaaaaaa\n  2_add.sql  sha256 bbbbbbbbbbbb\n"
 		question = "Type yes to apply them: "
 		applied  = "Applied 1_create.sql\nApplied 2_add.sql\n"
 	)
-	pending := []string{"1_create.sql", "2_add.sql"}
+	pending := []migrate.Migration{
+		{Version: "1_create.sql", Digest: strings.Repeat("a", 64)},
+		{Version: "2_add.sql", Digest: strings.Repeat("b", 64)},
+	}
 	tests := map[string]struct {
-		pending []string
+		pending []migrate.Migration
 		options pushOptions
 		answer  string
 		output  string
@@ -147,4 +153,19 @@ func TestPendingMigrationsAreConfirmedOnlyForARemoteDatabase(t *testing.T) {
 			assert.Equal(t, test.output, output.String())
 		})
 	}
+}
+
+func TestABatchChangedAfterItsConfirmationIsNeverAnnouncedAsApplied(t *testing.T) {
+	var output bytes.Buffer
+	cli := &cli{environment: Environment{Stdin: strings.NewReader("yes\n"), Stdout: &output}}
+	pending := []migrate.Migration{{Version: "1_create.sql", Digest: strings.Repeat("a", 64)}}
+	changed := fmt.Errorf("%w: 2_add.sql was not confirmed", migrate.ErrPlanChanged)
+
+	err := cli.applyPending(pending, pushOptions{target: "api@127.0.0.1:54329/baseveo"}, func() error { return changed })
+
+	require.ErrorIs(t, err, migrate.ErrPlanChanged)
+	require.ErrorContains(t, err, "none was applied")
+	require.ErrorContains(t, err, "2_add.sql was not confirmed")
+	require.ErrorContains(t, err, "db push --dry-run")
+	assert.NotContains(t, output.String(), "Applied")
 }

@@ -16,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/spf13/cobra"
 
+	"github.com/baseveo/baseveo-go/migrate"
+
 	"github.com/baseveo/baseveo-cli/internal/migration"
 	"github.com/baseveo/baseveo-cli/internal/project"
 )
@@ -120,12 +122,13 @@ func (cli *cli) pushTo(ctx context.Context, pool *pgxpool.Pool, options pushOpti
 	if err != nil {
 		return err
 	}
-	return cli.applyPending(pending, options, func() error { return migration.Push(ctx, pool, files) })
+	return cli.applyPending(pending, options, func() error { return migration.Push(ctx, pool, files, pending) })
 }
 
 // applyPending shows the pending migrations when asked to, or before changing a remote
-// database, then calls apply unless the user stops there.
-func (cli *cli) applyPending(pending []string, options pushOptions, apply func() error) error {
+// database, then calls apply unless the user stops there. apply pushes exactly this batch or
+// nothing, so only a successful apply announces it.
+func (cli *cli) applyPending(pending []migrate.Migration, options pushOptions, apply func() error) error {
 	if len(pending) == 0 {
 		cli.printf("No pending migration.\n")
 		return nil
@@ -135,8 +138,9 @@ func (cli *cli) applyPending(pending []string, options pushOptions, apply func()
 	}
 	if options.target != "" || options.dryRun {
 		cli.printf("Pending migrations:\n")
-		for _, version := range pending {
-			cli.printf("  %s\n", version)
+		for _, pendingMigration := range pending {
+			// The digest ties the confirmation to the content: a file edited afterwards is refused.
+			cli.printf("  %s  sha256 %s\n", pendingMigration.Version, pendingMigration.Digest[:12])
 		}
 	}
 	if options.dryRun {
@@ -149,10 +153,13 @@ func (cli *cli) applyPending(pending []string, options pushOptions, apply func()
 		}
 	}
 	if err := apply(); err != nil {
+		if errors.Is(err, migrate.ErrPlanChanged) {
+			return fmt.Errorf("apply migrations, none was applied: %w: show them again with db push --dry-run", err)
+		}
 		return fmt.Errorf("apply migrations, none was applied: %w", err)
 	}
-	for _, version := range pending {
-		cli.printf("Applied %s\n", version)
+	for _, appliedMigration := range pending {
+		cli.printf("Applied %s\n", appliedMigration.Version)
 	}
 	return nil
 }

@@ -46,11 +46,11 @@ func TestRemotePush(t *testing.T) {
 	require.NoError(t, project.Write(root, files))
 	docker := postgresOnly{stack.ExecDocker{Output: os.Stderr}}
 	databaseURL := project.LocalDatabaseURL(config, secrets)
-	run := func(answer string, arguments ...string) (string, error) {
+	runWith := func(stdin io.Reader, arguments ...string) (string, error) {
 		var output bytes.Buffer
 		err := command.Run(t.Context(), command.Environment{
 			Version:          "dev",
-			Stdin:            strings.NewReader(answer),
+			Stdin:            stdin,
 			Stdout:           &output,
 			Stderr:           io.Discard,
 			Docker:           docker,
@@ -63,6 +63,9 @@ func TestRemotePush(t *testing.T) {
 			assert.NotContains(t, err.Error(), secrets.APIDatabasePassword)
 		}
 		return output.String(), err
+	}
+	run := func(answer string, arguments ...string) (string, error) {
+		return runWith(strings.NewReader(answer), arguments...)
 	}
 	t.Cleanup(func() {
 		require.NoError(t, stack.New(root, config, docker).Down(context.Background(), true))
@@ -142,6 +145,18 @@ func TestRemotePush(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, "No pending migration.\n", output)
 	}
+	// An applied migration edited afterwards: the same refusal locally and remotely, dry run or not.
+	write("20261213100000_create.sql", "CREATE TABLE items (id bigint); GRANT SELECT ON items TO anon;")
+	var refusals []string
+	for _, arguments := range [][]string{{"db", "push", "--dry-run"}, {"db", "push", "--remote", "--dry-run"}, {"db", "push", "--remote", "--yes"}} {
+		_, err := run("", arguments...)
+		require.ErrorIs(t, err, migrate.ErrChanged)
+		refusals = append(refusals, err.Error())
+	}
+	require.Equal(t, refusals[0], refusals[1])
+	require.Equal(t, refusals[0], refusals[2])
+	write("20261213100000_create.sql", "CREATE TABLE items (id int); GRANT SELECT ON items TO anon;")
+
 	// The push left the server's helpers as they were, and the project's grants work.
 	require.Equal(t, serverHelpers, helpers())
 	var granted bool
@@ -149,6 +164,21 @@ func TestRemotePush(t *testing.T) {
 	require.True(t, granted)
 
 	write("20261213120000_more.sql", "CREATE TABLE more_items (id int); GRANT SELECT ON more_items TO authenticated;")
+	// The batch changes between the confirmation and the push: nothing applies, nothing is announced.
+	late := filepath.Join(root, filepath.FromSlash(project.MigrationsFolder), "20261213130000_late.sql")
+	for _, change := range []func(){
+		func() { write("20261213120000_more.sql", "CREATE TABLE more_items (id bigint);") },
+		func() { write("20261213130000_late.sql", "CREATE TABLE late_items (id int);") },
+	} {
+		output, err := runWith(answerAfter(change), "db", "push", "--remote")
+		require.ErrorIs(t, err, migrate.ErrPlanChanged)
+		require.ErrorContains(t, err, "db push --dry-run")
+		require.NotContains(t, output, "Applied")
+		require.False(t, exists("public.more_items"))
+		require.False(t, exists("public.late_items"))
+		write("20261213120000_more.sql", "CREATE TABLE more_items (id int); GRANT SELECT ON more_items TO authenticated;")
+		require.NoError(t, os.RemoveAll(late))
+	}
 	// An older CLI runs roles.sql before the migrations, in the same transaction: nothing applies.
 	err = migrate.Run(t.Context(), pool, migrate.Plan{
 		Schema:      "baseveo_migrations",
@@ -186,6 +216,19 @@ func TestRemotePush(t *testing.T) {
 	require.Contains(t, output, "Applied 20261213120000_more.sql\n")
 	require.Equal(t, serverHelpers, helpers())
 
+	// Another push applies the batch between this one's confirmation and its push.
+	write("20261213140000_last.sql", "CREATE TABLE last_items (id int);")
+	output, err = runWith(answerAfter(func() {
+		_, err := run("", "db", "push", "--remote", "--yes")
+		require.NoError(t, err)
+	}), "db", "push", "--remote")
+	require.ErrorIs(t, err, migrate.ErrPlanChanged)
+	require.ErrorContains(t, err, "20261213140000_last.sql is no longer pending")
+	require.NotContains(t, output, "Applied")
+	var lastRecords int
+	require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM baseveo_migrations.schema_migrations WHERE version = '20261213140000_last.sql'").Scan(&lastRecords))
+	require.Equal(t, 1, lastRecords)
+
 	databaseURL = strings.Replace(databaseURL, secrets.APIDatabasePassword, "wrong-password", 1)
 	_, err = run("", "db", "push", "--remote")
 	require.ErrorContains(t, err, "is the SSH tunnel open?")
@@ -199,4 +242,24 @@ func userURL(t *testing.T, databaseURL, user, password string) string {
 	require.NoError(t, err)
 	address.User = url.UserPassword(user, password)
 	return address.String()
+}
+
+// answerAfter answers yes once change has run: change lands between the confirmation the CLI
+// asked for and its push, at the same moment on every run.
+func answerAfter(change func()) io.Reader {
+	return &changingAnswer{change: change, answer: strings.NewReader("yes\n")}
+}
+
+type changingAnswer struct {
+	change  func()
+	changed bool
+	answer  *strings.Reader
+}
+
+func (reader *changingAnswer) Read(buffer []byte) (int, error) {
+	if !reader.changed {
+		reader.changed = true
+		reader.change()
+	}
+	return reader.answer.Read(buffer)
 }
