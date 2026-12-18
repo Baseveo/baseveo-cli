@@ -43,11 +43,10 @@ func Read(ctx context.Context, pool *pgxpool.Pool, schema string) ([]Relation, e
 		           attribute.attname,
 		           attribute.attnum,
 		           attribute.attnotnull,
-		           CASE WHEN declared.typtype = 'd' THEN declared.typbasetype ELSE declared.oid END AS type_oid
+		           attribute.atttypid
 		    FROM pg_catalog.pg_class AS relation
 		    JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = relation.relnamespace
 		    JOIN pg_catalog.pg_attribute AS attribute ON attribute.attrelid = relation.oid
-		    JOIN pg_catalog.pg_type AS declared ON declared.oid = attribute.atttypid
 		    WHERE namespace.nspname = $1
 		      AND relation.relkind IN ('r', 'p', 'v', 'm', 'f')
 		      AND attribute.attnum > 0
@@ -56,18 +55,8 @@ func Read(ctx context.Context, pool *pgxpool.Pool, schema string) ([]Relation, e
 		SELECT described.relname,
 		       described.relkind IN ('v', 'm'),
 		       described.attname,
-		       described.attnotnull,
-		       coalesce(element.typname, base.typname)::text,
-		       element.oid IS NOT NULL,
-		       ARRAY(
-		           SELECT label.enumlabel::text
-		           FROM pg_catalog.pg_enum AS label
-		           WHERE label.enumtypid = coalesce(element.oid, base.oid)
-		           ORDER BY label.enumsortorder
-		       )
-		FROM described
-		JOIN pg_catalog.pg_type AS base ON base.oid = described.type_oid
-		LEFT JOIN pg_catalog.pg_type AS element ON base.typcategory = 'A' AND element.oid = base.typelem
+		       described.attnotnull,`+typeColumns+`
+		FROM described`+resolvedTypes("described.atttypid")+`
 		ORDER BY described.relname, described.attnum`,
 		schema,
 	)
@@ -109,9 +98,24 @@ var (
 	wordSeparator     = regexp.MustCompile(`[^A-Za-z0-9]+`)
 )
 
-// numberTypes come out of the rest API as JSON numbers. int8 and numeric may lose precision
-// beyond 2^53 in JavaScript, as with any JSON number.
-var numberTypes = []string{"int2", "int4", "int8", "float4", "float8", "numeric", "oid"}
+// numberTypes come out of the rest API as JSON numbers, which hold them exactly.
+var numberTypes = []string{"int2", "int4", "float4", "float8", "oid"}
+
+// exactTypes come out of the rest API and Realtime as JSON strings holding every digit: a
+// JavaScript number would round them.
+var exactTypes = []string{"int8", "numeric"}
+
+// exactMarker follows the schema of an exact number while the module is written, so that Render
+// can explain the first one where it appears. Names are written as JSON strings, which never
+// hold a raw NUL, so the marker cannot come from the schema.
+const exactMarker = "\x00"
+
+// exactExplanation is written once, above the first field or result holding an exact number.
+var exactExplanation = []string{
+	"// numeric and bigint values arrive as strings holding every digit, as the rest API and",
+	"// Realtime send them: a JavaScript number would round amounts, and bigint keys beyond",
+	"// 2^53. Compute with a decimal library, or in SQL.",
+}
 
 func zodType(column Column) string {
 	var schema string
@@ -122,6 +126,8 @@ func zodType(column Column) string {
 			labels[index] = quote(label)
 		}
 		schema = "z.enum([" + strings.Join(labels, ", ") + "])"
+	case slices.Contains(exactTypes, column.TypeName):
+		schema = "z.string()" + exactMarker
 	case slices.Contains(numberTypes, column.TypeName):
 		schema = "z.number()"
 	case column.TypeName == "bool":
@@ -225,5 +231,24 @@ func Render(schema string, relations []Relation, functions []Function) (string, 
 		renderFunction(&builder, functions[start:end])
 		start = end
 	}
-	return builder.String(), nil
+	return explainExactNumbers(builder.String()), nil
+}
+
+// explainExactNumbers writes the explanation of exact numbers above the first line that holds
+// one, indented as that line, and takes the markers out.
+func explainExactNumbers(module string) string {
+	lines := strings.Split(module, "\n")
+	for index, line := range lines {
+		if !strings.Contains(line, exactMarker) {
+			continue
+		}
+		indent := line[:len(line)-len(strings.TrimLeft(line, " "))]
+		explanation := make([]string, len(exactExplanation))
+		for position, text := range exactExplanation {
+			explanation[position] = indent + text
+		}
+		lines = slices.Insert(lines, index, explanation...)
+		break
+	}
+	return strings.ReplaceAll(strings.Join(lines, "\n"), exactMarker, "")
 }
