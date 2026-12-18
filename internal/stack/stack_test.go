@@ -195,18 +195,31 @@ func TestOnlyAuthGetsTheTokenSigningKey(t *testing.T) {
 	assert.Equal(t, "${JWT_SIGNING_KEY:?missing in baseveo/.env}", parsed.Services["auth"].Environment["JWT_SIGNING_KEY"])
 }
 
-func TestOnlyAuthGetsTheMFAKey(t *testing.T) {
-	parsed := render(t, stack.Images{Tag: "latest"})
-
-	for name, service := range parsed.Services {
-		for variable, value := range service.Environment {
-			if name == "auth" && variable == "MFA_ENCRYPTION_KEY" {
-				continue
-			}
-			assert.NotContains(t, value, "MFA_ENCRYPTION_KEY", "%s %s", name, variable)
-		}
+func TestOnlyAuthGetsTheMFAKeys(t *testing.T) {
+	tests := []struct {
+		name     string
+		variable string
+		expected string
+	}{
+		{name: "the key every project has", variable: "MFA_ENCRYPTION_KEY", expected: "${MFA_ENCRYPTION_KEY:?missing in baseveo/.env}"},
+		{name: "the other keys of a rotation", variable: "MFA_ENCRYPTION_KEYS", expected: "${MFA_ENCRYPTION_KEYS:-}"},
+		{name: "the key that encrypts during a rotation", variable: "MFA_ENCRYPTION_KEY_ID", expected: "${MFA_ENCRYPTION_KEY_ID:-}"},
 	}
-	assert.Equal(t, "${MFA_ENCRYPTION_KEY:?missing in baseveo/.env}", parsed.Services["auth"].Environment["MFA_ENCRYPTION_KEY"])
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			parsed := render(t, stack.Images{Tag: "latest"})
+
+			for name, service := range parsed.Services {
+				for variable, value := range service.Environment {
+					if name == "auth" && variable == test.variable {
+						continue
+					}
+					assert.NotContains(t, value, "${"+test.variable+":", "%s %s", name, variable)
+				}
+			}
+			assert.Equal(t, test.expected, parsed.Services["auth"].Environment[test.variable])
+		})
+	}
 }
 
 func TestAnonymousSignInIsOffUnlessTheProjectTurnsItOn(t *testing.T) {
