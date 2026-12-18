@@ -49,9 +49,31 @@ type Function struct {
 	Result     Result
 }
 
-// typeColumns resolves the type whose oid is in typeOid into the columns the generator reads,
-// in this order: type name, is array, enum labels. Domains resolve to their base type.
-const typeColumns = `
+// withoutDomains writes a subquery giving the type expression names once its domains, at any
+// depth, are replaced by their base type. expression is a catalog column, never a request value.
+func withoutDomains(expression string) string {
+	return `(WITH RECURSIVE chain(type_oid, depth) AS (
+		    SELECT ` + expression + `, 0
+		    UNION ALL
+		    SELECT domain_type.typbasetype, chain.depth + 1
+		    FROM chain
+		    JOIN pg_catalog.pg_type AS domain_type ON domain_type.oid = chain.type_oid
+		    WHERE domain_type.typtype = 'd'
+		) SELECT type_oid FROM chain ORDER BY depth DESC LIMIT 1)`
+}
+
+// resolvedTypes joins base, the type whose oid is in declared once its domains are resolved,
+// and element, the element type of base when it is an array, its domains resolved too: an
+// array of a domain over numeric gives numeric.
+func resolvedTypes(declared string) string {
+	return `
+		JOIN pg_catalog.pg_type AS base ON base.oid = ` + withoutDomains(declared) + `
+		LEFT JOIN pg_catalog.pg_type AS element ON base.typcategory = 'A' AND element.oid = ` + withoutDomains("base.typelem")
+}
+
+// typeColumns reads, from the base and element types that resolvedTypes joins, the columns the
+// generator needs, in this order: type name, is array, enum labels.
+var typeColumns = `
        coalesce(element.typname, base.typname)::text,
        element.oid IS NOT NULL,
        ARRAY(
@@ -125,9 +147,7 @@ func readFunctionHeaders(ctx context.Context, pool *pgxpool.Pool, schema string)
 		       returned.typtype = 'c',`+typeColumns+`
 		FROM pg_catalog.pg_proc AS function
 		JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = function.pronamespace
-		JOIN pg_catalog.pg_type AS returned ON returned.oid = function.prorettype
-		JOIN pg_catalog.pg_type AS base ON base.oid = CASE WHEN returned.typtype = 'd' THEN returned.typbasetype ELSE returned.oid END
-		LEFT JOIN pg_catalog.pg_type AS element ON base.typcategory = 'A' AND element.oid = base.typelem`+callableFunctions+`
+		JOIN pg_catalog.pg_type AS returned ON returned.oid = function.prorettype`+resolvedTypes("returned.oid")+callableFunctions+`
 		ORDER BY function.proname, function.oid`,
 		schema,
 	)
@@ -181,9 +201,7 @@ func readParameters(ctx context.Context, pool *pgxpool.Pool, schema string) (map
 		FROM pg_catalog.pg_proc AS function
 		JOIN pg_catalog.pg_namespace AS namespace ON namespace.oid = function.pronamespace
 		CROSS JOIN LATERAL unnest(coalesce(function.proallargtypes, function.proargtypes::oid[])) WITH ORDINALITY AS parameter(type_oid, position)
-		JOIN pg_catalog.pg_type AS declared ON declared.oid = parameter.type_oid
-		JOIN pg_catalog.pg_type AS base ON base.oid = CASE WHEN declared.typtype = 'd' THEN declared.typbasetype ELSE declared.oid END
-		LEFT JOIN pg_catalog.pg_type AS element ON base.typcategory = 'A' AND element.oid = base.typelem`+callableFunctions+`
+		JOIN pg_catalog.pg_type AS declared ON declared.oid = parameter.type_oid`+resolvedTypes("declared.oid")+callableFunctions+`
 		ORDER BY function.oid, parameter.position`,
 		schema,
 	)

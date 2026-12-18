@@ -120,7 +120,7 @@ import { todosRow } from './database';
 const { data } = await baseveo.from('todos', todosRow).select(); // data: TodosRow[]
 ```
 
-Integers and `numeric` become numbers, `bool` booleans, `json` and `jsonb` JSON, enums `z.enum`, and everything else (dates, UUIDs, text) strings. View columns are always nullable: Postgres does not keep their `NOT NULL`.
+`smallint`, `integer`, `real` and `double precision` become numbers, `bool` booleans, `json` and `jsonb` JSON, enums `z.enum`, and everything else (dates, UUIDs, text) strings. `numeric` (`decimal`) and `bigint` (`int8`) become `z.string()`, through domains and arrays (`numeric[]` gives `z.array(z.string())`), in columns, arguments and results alike: the rest API and Realtime send them as strings holding every digit, since a JavaScript number would round an amount, or a `bigint` key beyond 2^53. See [Numbers](https://github.com/Baseveo/baseveo-rest#numbers); compute with a decimal library, or in SQL. The generated file says so above its first such field. View columns are always nullable: Postgres does not keep their `NOT NULL`.
 
 Each function callable through `/rest/v1/rpc` gives a `{ name, arguments, returns }` definition for `baseveo.rpc`:
 

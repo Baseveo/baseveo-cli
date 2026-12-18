@@ -32,7 +32,10 @@ import { z } from 'zod';
 
 /** A row of the table "todos". */
 export const todosRow = z.object({
-  id: z.number(),
+  // numeric and bigint values arrive as strings holding every digit, as the rest API and
+  // Realtime send them: a JavaScript number would round amounts, and bigint keys beyond
+  // 2^53. Compute with a decimal library, or in SQL.
+  id: z.string(),
   title: z.string(),
   done: z.boolean(),
   details: z.json().nullable(),
@@ -44,7 +47,7 @@ export type TodosRow = z.output<typeof todosRow>;
 
 /** A row of the view "open_todos". */
 export const openTodosRow = z.object({
-  id: z.number().nullable(),
+  id: z.string().nullable(),
 });
 export type OpenTodosRow = z.output<typeof openTodosRow>;
 `, rendered)
