@@ -61,3 +61,61 @@ jobs:
       - name: Remove the disposable Postgres
         if: ${{ always() }}
         run: docker rm --force --volumes test-db
+
+  # Builds the npm packages as release.yml does; the next job installs them on each system.
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node --test npm/build.test.mjs
+      - run: make release VERSION=v0.0.1
+      - run: node npm/build.mjs v0.0.1
+      - run: mkdir dist/packed && npm pack --pack-destination dist/packed ./dist/npm/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-packages
+          path: dist/packed
+          retention-days: 1
+
+  npm-install:
+    needs: npm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, system: linux-x64 }
+          - { os: ubuntu-24.04-arm, system: linux-arm64 }
+          - { os: macos-latest, system: darwin-arm64 }
+          - { os: windows-latest, system: win32-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-packages
+      # These archives were built by the previous job: no lockfile can hold them.
+      - name: Install the launcher and the binary of this system
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: | # zizmor: ignore[adhoc-packages]
+          npm init --yes > /dev/null
+          npm install "./baseveo-cli-$SYSTEM-0.0.1.tgz" ./baseveo-cli-0.0.1.tgz
+      - run: test "$(npx --no-install baseveo --version)" = "baseveo version v0.0.1"
+      - run: npx --no-install baseveo init --project-id npm && test -f baseveo/config.yaml
