@@ -138,11 +138,17 @@ Binaries for macOS, Linux and Windows (amd64, arm64) in the `baseveo-cli` GitHub
 
 ## Service images
 
-`start` uses the `ghcr.io/baseveo/baseveo-<service>` images, at the CLI's version (`latest` for a development CLI). As long as the repos are private, so are the images: `docker login ghcr.io` with a GitHub token that has `read:packages`.
+`start` uses the `ghcr.io/baseveo/baseveo-<service>` images, at the CLI's version (`latest` for a development CLI). They are public: no registry login is needed.
 
-To run the services from a source folder instead of the published images, `--source` builds them from a folder that contains the `baseveo-gateway`, `baseveo-auth`, `baseveo-rest`, `baseveo-realtime`, `baseveo-storage` and `baseveo-meta` repos:
+To run the services from a source folder instead of the published images, `--source` builds them from a folder that contains the `baseveo-gateway`, `baseveo-auth`, `baseveo-rest`, `baseveo-realtime`, `baseveo-storage`, `baseveo-meta` and `baseveo-studio` repos, at the tag of the CLI's version (a CLI and services of different versions may not start together):
 
 ```bash
+version=v0.10.0   # the version of your CLI
+mkdir -p ~/code/baseveo && cd ~/code/baseveo
+for name in gateway auth rest realtime storage meta studio; do
+  git clone --branch "$version" https://github.com/Baseveo/baseveo-$name.git
+done
+cd ~/my-app
 baseveo start --source ~/code/baseveo
 ```
 
