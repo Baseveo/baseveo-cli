@@ -51,6 +51,7 @@ Each project has its own Docker stack (`baseveo-<project_id>`): several projects
 | `baseveo db reset [--yes] [--source folder]` | Deletes rows, users and files, restarts the stack and applies all migrations, then `baseveo/seed.sql` |
 | `baseveo db dump [--data-only] [--schema name] [--file path]` | Writes the schema of the project's tables, or their rows as `INSERT` statements, as SQL |
 | `baseveo gen types [-o file]` | Writes a zod schema and a type per table and view of the exposed schema |
+| `baseveo licenses` | Prints the licenses of the software the CLI contains |
 
 `--workdir folder` chooses the project root, the current folder by default.
 
@@ -176,4 +177,4 @@ Set `BASEVEO_CLI_TEST_DUMP=1` for the additional Compose tests in `make test-int
 
 ## License
 
-Apache-2.0, see `LICENSE`. Contributions are signed off with `git commit -s` (DCO), see [CONTRIBUTING.md](https://github.com/Baseveo/.github/blob/main/CONTRIBUTING.md).
+Apache-2.0, see `LICENSE`. `baseveo licenses` prints those of its dependencies. Contributions are signed off with `git commit -s` (DCO), see [CONTRIBUTING.md](https://github.com/Baseveo/.github/blob/main/CONTRIBUTING.md).

@@ -21,6 +21,7 @@ Baseveo's Go CLI (`baseveo`). Commands and usage in `README.md`.
 - `internal/project`: `baseveo/config.yaml`, `baseveo/.env`, files created by `init`. Pure part unit-tested, file reading and writing in `files.go`.
 - `internal/stack`: embedded Compose template (`compose.yaml.tmpl`), `Docker` interface, `ExecDocker` that runs the real command.
 - `internal/migration`: migration names, pending migrations, applying them with `baseveo-go/migrate` (`baseveo_migrations` schema).
+- `internal/licenses`: license texts of the standard library and of `vendor/`, printed by `baseveo licenses`; a test fails when `modules.txt` no longer matches `vendor/`.
 - `internal/typegen`: reading the catalog and rendering zod schemas, tables and views (`typegen.go`) and callable functions (`functions.go`, same exclusions as `baseveo-rest`).
 
 ## Rules not to break
@@ -40,4 +41,4 @@ Baseveo's Go CLI (`baseveo`). Commands and usage in `README.md`.
 - Imports grouped as stdlib, external, then `github.com/baseveo`. Table-driven tests with testify, Arrange-Act-Assert.
 - The Compose template follows `baseveo-infra/compose/docker-compose.yml`: a change to a service's variable goes into both.
 - `internal/stack/10-baseveo-users.sh` is a copy of `baseveo-infra/compose/postgres/initdb/10-baseveo-users.sh`: the two stay identical (`cmp` compares them).
-- `github.com/baseveo/baseveo-go` is vendored in `vendor/`: after a new tag, `go get github.com/baseveo/baseveo-go@<tag> && go mod tidy && go mod vendor`.
+- `github.com/baseveo/baseveo-go` is vendored in `vendor/`: after a new tag, `go get github.com/baseveo/baseveo-go@<tag> && go mod tidy && go mod vendor && make licenses`.

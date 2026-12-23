@@ -38,9 +38,17 @@ func TestHelpListsTheCommands(t *testing.T) {
 	output, err := run("--help")
 
 	require.NoError(t, err)
-	for _, name := range []string{"init", "start", "stop", "status", "migration", "db", "gen"} {
+	for _, name := range []string{"init", "start", "stop", "status", "migration", "db", "gen", "licenses"} {
 		assert.Contains(t, output, name)
 	}
+}
+
+func TestLicensesPrintsTheLicenseTexts(t *testing.T) {
+	output, err := run("licenses")
+
+	require.NoError(t, err)
+	assert.Contains(t, output, "==== Go standard library ====")
+	assert.Contains(t, output, "==== github.com/spf13/cobra/LICENSE.txt ====")
 }
 
 func TestAnUnknownCommandIsAnError(t *testing.T) {
