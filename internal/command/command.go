@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/spf13/cobra"
 
+	"github.com/baseveo/baseveo-cli/internal/licenses"
 	"github.com/baseveo/baseveo-cli/internal/migration"
 	"github.com/baseveo/baseveo-cli/internal/project"
 	"github.com/baseveo/baseveo-cli/internal/stack"
@@ -71,7 +72,7 @@ func NewRoot(environment Environment) *cobra.Command {
 	generateCommand := &cobra.Command{Use: "gen", Short: "Generate code from the database schema"}
 	generateCommand.AddCommand(cli.typesCommand())
 
-	root.AddCommand(migrationCommand, databaseCommand, generateCommand)
+	root.AddCommand(migrationCommand, databaseCommand, generateCommand, cli.licensesCommand())
 	return root
 }
 
@@ -91,6 +92,18 @@ func (cli *cli) printf(format string, values ...any) {
 	if _, err := fmt.Fprintf(cli.environment.Stdout, format, values...); err != nil {
 		// The terminal went away: nothing better to do than carry on.
 		return
+	}
+}
+
+func (cli *cli) licensesCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "licenses",
+		Short: "Print the licenses of the software the CLI contains",
+		Args:  cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			cli.printf("%s", licenses.Text())
+			return nil
+		},
 	}
 }
 
