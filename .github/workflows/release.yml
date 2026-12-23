@@ -1,6 +1,6 @@
 # Runs when a version tag (v1.2.3, v1.2.3-rc.1) is pushed: builds the CLI for every platform
 # and publishes a GitHub release with the binaries, their checksums, and notes built from the
-# commits since the previous version.
+# commits since the previous version. Then publishes those same binaries on npm.
 name: release
 
 on:
@@ -85,3 +85,69 @@ jobs:
         with:
           token: ${{ github.token }}
           files: dist/${{ github.ref_name }}
+
+  # The binaries of the GitHub release, as npm packages: one per system, then @baseveo/cli, which
+  # depends on them. Run this job again if it stops halfway: it skips what is already published.
+  npm:
+    needs: [authorize, binaries]
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Trusted publishing and provenance: npm trusts the OIDC token of this workflow.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Download the binaries of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
+        run: gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --dir "dist/$VERSION"
+      # Also checks every binary against SHA256SUMS.
+      - name: Verify the release qualification
+        id: qualification
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASEVEO_QUALIFICATION_KEY: ${{ vars.BASEVEO_QUALIFICATION_KEY }}
+          BASEVEO_REVIEW_KEY: ${{ vars.BASEVEO_REVIEW_KEY }}
+          VERSION: ${{ github.ref_name }}
+          APPROVAL: ${{ needs.authorize.outputs.approval }}
+        run: |
+          verifier=$(mktemp)
+          gh api repos/Baseveo/.github/git/blobs/a0f27265c180be6d37c9e1c468d9b670cabf8d90 --jq .content | base64 --decode > "$verifier"
+          echo "241031938ec6f80f8976af2eea256627259add406f44db2e494f91c6ab1a0a19  $verifier" | sha256sum --check --status
+          python3 -I "$verifier" --expected "$APPROVAL" --files "dist/$VERSION" -- platform "$VERSION"
+      - run: node npm/build.mjs "$VERSION"
+        env:
+          VERSION: ${{ github.ref_name }}
+      # Trusted publishing (OIDC) is the normal way, with no stored token. NPM_TOKEN is only for
+      # the first publication, since npm accepts a trusted publisher only on a package that
+      # exists. It is then a secret of the release environment, and is removed afterwards.
+      - name: Publish to npm
+        env:
+          VERSION: ${{ github.ref_name }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "$NPM_TOKEN" ]; then
+            printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$RUNNER_TEMP/.npmrc"
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/.npmrc"
+          fi
+          # A pre-release goes to next, so that npm install does not pick it.
+          case "$VERSION" in *-*) tag=next ;; *) tag=latest ;; esac
+          # The launcher comes last: its dependencies exist when it appears.
+          for folder in dist/npm/cli-* dist/npm/cli; do
+            name="@baseveo/$(basename "$folder")@${VERSION#v}"
+            if npm view "$name" version 2> /dev/null | grep -q .; then
+              echo "$name is already published"
+            else
+              npm publish "./$folder" --ignore-scripts --provenance --access public --tag "$tag"
+            fi
+          done
