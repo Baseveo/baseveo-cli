@@ -141,7 +141,7 @@ With npm, on macOS, Linux and Windows (x64, and arm64 except on Windows):
 npm install --save-dev @baseveo/cli   # in your project: npx baseveo runs it
 ```
 
-Everyone on the project and its CI then run the version of `package.json`, which is also the version of the services. Until it is installed there, write `npx @baseveo/cli`, not `npx baseveo`. No install script runs: npm installs the package that holds the binary of your system.
+Everyone on the project and its CI then run the version of `package.json`, which is also the version of the services. The `baseveo` package is the same command, so that `npx baseveo` also works before that. No install script runs: npm installs the package that holds the binary of your system.
 
 Without Node, on macOS and Linux:
 
