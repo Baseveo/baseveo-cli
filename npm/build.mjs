@@ -27,8 +27,8 @@ export async function build(tag, { binaries = join(root, 'dist', tag), output = 
     license: 'Apache-2.0',
     homepage: 'https://baseveo.com/docs/',
     // npm compares it with the workflow that publishes.
-    repository: { type: 'git', url: 'git+https://github.com/Baseveo/baseveo-cli.git' },
-    bugs: { url: 'https://github.com/Baseveo/baseveo-cli/issues' },
+    repository: { type: 'git', url: 'git+https://github.com/baseveo/baseveo-cli.git' },
+    bugs: { url: 'https://github.com/baseveo/baseveo-cli/issues' },
   };
   const write = async (folder, manifest) => {
     await copyFile(join(root, 'LICENSE'), join(folder, 'LICENSE'));
