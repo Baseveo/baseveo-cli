@@ -2,8 +2,9 @@
 //
 //   node npm/build.mjs v1.2.3
 //
-// One package per system, which npm only installs where it runs, and @baseveo/cli, the launcher
-// that depends on all of them at this exact version.
+// One package per system, which npm only installs where it runs, @baseveo/cli, the launcher that
+// depends on all of them at this exact version, and baseveo, which only runs @baseveo/cli: it
+// keeps `npx baseveo` from running a stranger's package where @baseveo/cli is not installed.
 import { chmod, copyFile, cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -69,6 +70,19 @@ export async function build(tag, { binaries = join(root, 'dist', tag), output = 
     optionalDependencies: Object.fromEntries(
       Object.keys(systems).map((system) => [`@baseveo/cli-${system}`, common.version]),
     ),
+  });
+
+  await cp(join(root, 'npm/baseveo'), join(output, 'baseveo'), { recursive: true });
+  await chmod(join(output, 'baseveo/bin/baseveo.js'), 0o755);
+  await write(join(output, 'baseveo'), {
+    name: 'baseveo',
+    description: 'The baseveo command: the same as @baseveo/cli',
+    keywords: ['baseveo', 'backend', 'postgres', 'cli'],
+    type: 'module',
+    bin: { baseveo: 'bin/baseveo.js' },
+    files: ['bin'],
+    engines: { node: '>=22' },
+    dependencies: { '@baseveo/cli': common.version },
   });
 }
 

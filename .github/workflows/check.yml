@@ -116,6 +116,7 @@ jobs:
           SYSTEM: ${{ matrix.system }}
         run: | # zizmor: ignore[adhoc-packages]
           npm init --yes > /dev/null
-          npm install "./baseveo-cli-$SYSTEM-0.0.1.tgz" ./baseveo-cli-0.0.1.tgz
+          npm install "./baseveo-cli-$SYSTEM-0.0.1.tgz" ./baseveo-cli-0.0.1.tgz ./baseveo-0.0.1.tgz
       - run: test "$(npx --no-install baseveo --version)" = "baseveo version v0.0.1"
+      - run: test "$(node node_modules/baseveo/bin/baseveo.js --version)" = "baseveo version v0.0.1"
       - run: npx --no-install baseveo init --project-id npm && test -f baseveo/config.yaml

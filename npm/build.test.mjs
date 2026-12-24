@@ -29,6 +29,7 @@ before(async () => {
   await mkdir(scope, { recursive: true });
   const system = `cli-${process.platform}-${process.arch}`;
   for (const name of ['cli', system]) await cp(join(output, name), join(scope, name), { recursive: true });
+  await cp(join(output, 'baseveo'), join(folder, 'app/node_modules/baseveo'), { recursive: true });
   launcher = join(scope, 'cli/bin/baseveo.js');
 });
 after(() => rm(folder, { recursive: true, force: true }));
@@ -54,6 +55,14 @@ test('arguments and the exit code pass through', options, () => {
   const run = (...args) => spawnSync(process.execPath, [launcher, ...args], { encoding: 'utf8' });
   assert.equal(run('db', 'push', 'two words', '$HOME').stdout, '[db]\n[push]\n[two words]\n[$HOME]\n');
   assert.equal(run('fail').status, 7);
+});
+
+test('the baseveo package runs the same version of @baseveo/cli', options, async () => {
+  const manifest = JSON.parse(await readFile(join(output, 'baseveo/package.json')));
+  assert.deepEqual(manifest.dependencies, { '@baseveo/cli': manifest.version });
+  const alias = join(folder, 'app/node_modules/baseveo/bin/baseveo.js');
+  const { status, stdout } = spawnSync(process.execPath, [alias, 'status'], { encoding: 'utf8' });
+  assert.deepEqual([status, stdout], [0, '[status]\n']);
 });
 
 test('a signal reaches the binary, which decides how to stop', options, async () => {

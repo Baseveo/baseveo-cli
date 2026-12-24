@@ -87,7 +87,7 @@ jobs:
           files: dist/${{ github.ref_name }}
 
   # The binaries of the GitHub release, as npm packages: one per system, then @baseveo/cli, which
-  # depends on them. Run this job again if it stops halfway: it skips what is already published.
+  # depends on them, and baseveo, which depends on it. Run this job again if it stops halfway: it skips what is already published.
   npm:
     needs: [authorize, binaries]
     environment: release
@@ -142,9 +142,9 @@ jobs:
           fi
           # A pre-release goes to next, so that npm install does not pick it.
           case "$VERSION" in *-*) tag=next ;; *) tag=latest ;; esac
-          # The launcher comes last: its dependencies exist when it appears.
-          for folder in dist/npm/cli-* dist/npm/cli; do
-            name="@baseveo/$(basename "$folder")@${VERSION#v}"
+          # Each package comes after its dependencies.
+          for folder in dist/npm/cli-* dist/npm/cli dist/npm/baseveo; do
+            name=$(node -p 'const p = require(`./${process.argv[1]}/package.json`); `${p.name}@${p.version}`' "$folder")
             if npm view "$name" version 2> /dev/null | grep -q .; then
               echo "$name is already published"
             else

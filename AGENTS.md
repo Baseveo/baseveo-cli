@@ -8,7 +8,7 @@ Baseveo's Go CLI (`baseveo`). Commands and usage in `README.md`.
 - `make test-integration`: files in temporary folders, catalog and migrations on a throwaway Postgres (`BASEVEO_CLI_TEST_DATABASE_URL`, as a superuser)
 - `make lint`, `make check` (lint, unit tests, build)
 - `make release VERSION=vX.Y.Z`: binaries for every platform in `dist/vX.Y.Z/`, with `SHA256SUMS`
-- `node npm/build.mjs vX.Y.Z`: the npm packages of these binaries in `dist/npm/`: `@baseveo/cli` (launcher, `npm/cli/`) and one package per system; `node --test npm/build.test.mjs` tests them
+- `node npm/build.mjs vX.Y.Z`: the npm packages of these binaries in `dist/npm/`: `@baseveo/cli` (launcher, `npm/cli/`), one package per system, and `baseveo`, which only runs `@baseveo/cli`; `node --test npm/build.test.mjs` tests them
 - Release (`.github/workflows/release.yml`, on every `v*.*.*` tag): tests, binaries, GitHub release, then the npm packages with provenance from the binaries of that release
 - End-to-end (`.github/workflows/e2e.yml`): pull requests and manual runs use the shared source stack workflow pinned in this repository.
 - CI (`.github/workflows/check.yml`, on every push to `main` and every pull request): lint, `make test build`, then `make test-integration` on a throwaway Postgres 18, and the npm packages installed on Linux, macOS and Windows
