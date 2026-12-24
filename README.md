@@ -208,6 +208,12 @@ docker stop baseveo-cli-test-db
 
 Set `BASEVEO_CLI_TEST_DUMP=1` for the additional Compose tests in `make test-integration`: a dump replayed with `db reset`, and `db push --remote`. Each creates a separate random project, starts only PostgreSQL 18 and removes the test volumes. CI enables it.
 
+Set `BASEVEO_CLI_TEST_SOURCE` to a folder that holds `baseveo-infra` and the service repositories to test the [profiles](#profiles) too: the same services and checks as in `baseveo-infra`, changes of profile with their data, a slow service and a broken one. The images are built from that folder. The `profiles` CI job runs these tests with the `main` branch of each repository:
+
+```bash
+BASEVEO_CLI_TEST_SOURCE=~/code/baseveo go test -count=1 -tags integration -run 'Profile|SlowService' ./internal/command
+```
+
 ## License
 
 Apache-2.0, see `LICENSE`. `baseveo licenses` prints those of its dependencies. Contributions are signed off with `git commit -s` (DCO), see [CONTRIBUTING.md](https://github.com/Baseveo/.github/blob/main/CONTRIBUTING.md).
