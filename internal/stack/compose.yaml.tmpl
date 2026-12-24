@@ -2,10 +2,22 @@
 # Secrets come from baseveo/.env, passed with --env-file.
 name: {{.Name}}
 
+# Each image asks its own /readyz. A service that is not ready is only marked unhealthy, and is
+# healthy again once what it needs is back: nothing restarts it.
+x-readiness: &readiness
+  interval: 10s
+  # The command gives up by itself after 3 seconds.
+  timeout: 5s
+  retries: 3
+  start_period: 2m
+  start_interval: 1s
+
 services:
   postgres:
     image: postgres:18
     environment:
+      # The users of the services that this profile leaves out cannot log in.
+      BASEVEO_PROFILE: {{.Profile}}
       # The superuser only runs postgres/initdb/10-baseveo-users.sh: no service connects with it.
       POSTGRES_USER: baseveo
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing in baseveo/.env}
@@ -35,8 +47,14 @@ services:
 
   gateway:
 {{.Image "gateway"}}
+    stop_grace_period: 15s
+    healthcheck:
+      <<: *readiness
+      test: ["CMD", "/gateway", "healthcheck"]
     environment:
       PORT: "8000"
+      # Services left out of baseveo start --profile answer 404 service_disabled.
+      BASEVEO_PROFILE: {{.Profile}}
       # Public keys only: the gateway verifies access tokens and cannot sign them.
       JWT_PUBLIC_KEYS: ${JWT_PUBLIC_KEYS:?missing in baseveo/.env}
       ANON_KEY: ${ANON_KEY:?missing in baseveo/.env}
@@ -45,21 +63,41 @@ services:
       # One secret per service: the gateway sends each service its own, and a service only
       # knows its own, so a compromised service cannot call another one.
       AUTH_SERVICE_SECRET: ${AUTH_SERVICE_SECRET:?missing in baseveo/.env}
+{{- if .Runs "rest"}}
       REST_SERVICE_SECRET: ${REST_SERVICE_SECRET:?missing in baseveo/.env}
+{{- end}}
+{{- if .Runs "realtime"}}
       REALTIME_SERVICE_SECRET: ${REALTIME_SERVICE_SECRET:?missing in baseveo/.env}
+{{- end}}
+{{- if .Runs "storage"}}
       STORAGE_SERVICE_SECRET: ${STORAGE_SERVICE_SECRET:?missing in baseveo/.env}
+{{- end}}
+{{- if .Runs "meta"}}
       META_SERVICE_SECRET: ${META_SERVICE_SECRET:?missing in baseveo/.env}
+{{- end}}
     ports:
       - "127.0.0.1:{{.APIPort}}:8000"
     depends_on:
       - auth
+{{- if .Runs "rest"}}
       - rest
+{{- end}}
+{{- if .Runs "realtime"}}
       - realtime
+{{- end}}
+{{- if .Runs "storage"}}
       - storage
+{{- end}}
+{{- if .Runs "meta"}}
       - meta
+{{- end}}
 
   auth:
 {{.Image "auth"}}
+    stop_grace_period: 15s
+    healthcheck:
+      <<: *readiness
+      test: ["CMD", "/auth", "healthcheck"]
     environment:
       PORT: "8001"
       # Requests without it are refused, whatever identity headers they carry.
@@ -81,9 +119,14 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+{{- if .Runs "rest"}}
 
   rest:
 {{.Image "rest"}}
+    stop_grace_period: 15s
+    healthcheck:
+      <<: *readiness
+      test: ["CMD", "/rest", "healthcheck"]
     environment:
       PORT: "8002"
       # Requests without it are refused, whatever identity headers they carry.
@@ -97,9 +140,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+{{- end}}
+{{- if .Runs "realtime"}}
 
   realtime:
 {{.Image "realtime"}}
+    stop_grace_period: 15s
+    healthcheck:
+      <<: *readiness
+      test: ["CMD", "/realtime", "healthcheck"]
     environment:
       PORT: "8003"
       # Requests without it are refused, whatever identity headers they carry.
@@ -114,9 +163,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+{{- end}}
+{{- if .Runs "storage"}}
 
   storage:
 {{.Image "storage"}}
+    stop_grace_period: 15s
+    healthcheck:
+      <<: *readiness
+      test: ["CMD", "/storage", "healthcheck"]
     environment:
       PORT: "8004"
       # Requests without it are refused, whatever identity headers they carry.
@@ -131,9 +186,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+{{- end}}
+{{- if .Runs "meta"}}
 
   meta:
 {{.Image "meta"}}
+    stop_grace_period: 15s
+    healthcheck:
+      <<: *readiness
+      test: ["CMD", "/meta", "healthcheck"]
     environment:
       PORT: "8005"
       # Requests without it are refused, whatever identity headers they carry.
@@ -145,9 +206,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+{{- end}}
+{{- if .Runs "studio"}}
 
   studio:
 {{.Image "studio"}}
+    stop_grace_period: 15s
+    healthcheck:
+      <<: *readiness
+      test: ["CMD", "/studio-server", "healthcheck"]
     environment:
       # Studio's server calls the gateway with the key, which never reaches the browser.
       # Nothing asks for a password: it is only published on the loopback.
@@ -158,6 +225,7 @@ services:
       - "127.0.0.1:{{.StudioPort}}:8080"
     depends_on:
       - gateway
+{{- end}}
 
 volumes:
   postgres-data:

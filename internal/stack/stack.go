@@ -18,9 +18,6 @@ import (
 // Registry holds the published service images.
 const Registry = "ghcr.io/baseveo"
 
-// Services lists the Baseveo services, each built from the repository baseveo-<service>.
-var Services = []string{"gateway", "auth", "rest", "realtime", "storage", "meta", "studio"}
-
 //go:embed compose.yaml.tmpl
 var composeTemplate string
 
@@ -63,6 +60,7 @@ type composeValues struct {
 	Schema       string
 	// AnonymousSignIn is auth's ANONYMOUS_SIGN_IN_ENABLED.
 	AnonymousSignIn bool
+	Profile         Profile
 	images          Images
 }
 
@@ -72,6 +70,11 @@ func (values composeValues) Image(service string) string {
 		return "    build: " + quote(filepath.Join(values.images.SourceFolder, "baseveo-"+service))
 	}
 	return fmt.Sprintf("    image: %s/baseveo-%s:%s", Registry, service, values.images.Tag)
+}
+
+// Runs tells the template whether the profile has the service.
+func (values composeValues) Runs(service string) bool {
+	return values.Profile.Runs(service)
 }
 
 // quote writes a YAML double-quoted string; JSON strings are valid YAML.
@@ -89,8 +92,8 @@ func Name(config project.Config) string {
 	return "baseveo-" + config.ProjectID
 }
 
-// ComposeFile renders the Compose file of the project's stack.
-func ComposeFile(config project.Config, images Images) ([]byte, error) {
+// ComposeFile renders the Compose file of the project's stack, with the services of profile.
+func ComposeFile(config project.Config, images Images, profile Profile) ([]byte, error) {
 	var buffer bytes.Buffer
 	err := parsedTemplate.Execute(&buffer, composeValues{
 		ProjectID:       config.ProjectID,
@@ -100,6 +103,7 @@ func ComposeFile(config project.Config, images Images) ([]byte, error) {
 		StudioPort:      project.StudioPort(config),
 		Schema:          config.Database.Schema,
 		AnonymousSignIn: config.Auth.AnonymousSignIn,
+		Profile:         profile,
 		images:          images,
 	})
 	if err != nil {
@@ -147,14 +151,21 @@ func (stack *Stack) compose(arguments ...string) []string {
 	}, arguments...)
 }
 
-// Up starts the stack from the Compose file at ComposePath and waits until it runs. build
-// rebuilds images from sources.
+// readyTimeout is how many seconds Up waits for the services, images pulled or built. One that is
+// still not ready is unhealthy a little sooner: two and a half minutes after its start.
+const readyTimeout = "180"
+
+// Up starts the stack from the Compose file at ComposePath and waits until every service is
+// ready. build rebuilds images from sources.
+//
+// The services that a larger profile left running are no longer in the Compose file: they are
+// removed first, before their database users are closed. Their data stays in the volumes.
 //
 // Postgres only runs its init scripts on an empty volume. So Up starts Postgres alone and runs
 // UsersScript again before the services connect: it creates the users on a volume made before
 // them, and sets their passwords to those of baseveo/.env. The script is idempotent.
 func (stack *Stack) Up(ctx context.Context, build bool) error {
-	if err := stack.docker.Run(ctx, stack.compose("up", "--detach", "--wait", "postgres")...); err != nil {
+	if err := stack.docker.Run(ctx, stack.compose("up", "--detach", "--wait", "--wait-timeout", readyTimeout, "--remove-orphans", "postgres")...); err != nil {
 		return err
 	}
 	// Captured: psql reports every statement, which tells the user nothing. Its notices on an
@@ -163,11 +174,14 @@ func (stack *Stack) Up(ctx context.Context, build bool) error {
 	if _, err := stack.docker.Capture(ctx, createUsers...); err != nil {
 		return fmt.Errorf("create the database users: %w", err)
 	}
-	arguments := []string{"up", "--detach", "--wait"}
+	arguments := []string{"up", "--detach", "--wait", "--wait-timeout", readyTimeout}
 	if build {
 		arguments = append(arguments, "--build")
 	}
-	return stack.docker.Run(ctx, stack.compose(arguments...)...)
+	if err := stack.docker.Run(ctx, stack.compose(arguments...)...); err != nil {
+		return fmt.Errorf("the stack is not ready, its logs tell why (docker compose --project-name %s logs): %w", Name(stack.config), err)
+	}
+	return nil
 }
 
 // Down stops the stack. With deleteData, its database and files are deleted too.

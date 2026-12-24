@@ -30,6 +30,10 @@ var ErrCancelled = errors.New("cancelled")
 // ErrStackStopped reports a command that needs the local stack running.
 var ErrStackStopped = errors.New("the local stack is not running: run baseveo start")
 
+// ErrNoProjectDatabase reports a command that needs the project's database user, which the auth
+// profile closes.
+var ErrNoProjectDatabase = errors.New("the auth profile has no database for the project: run baseveo start --profile api, or a larger one")
+
 // Environment is what the commands reach outside the process, replaced in tests.
 type Environment struct {
 	Version string
@@ -173,8 +177,8 @@ func neverStarted(local *stack.Stack) (bool, error) {
 	return false, nil
 }
 
-// startStack writes the Compose file and starts the stack.
-func (cli *cli) startStack(ctx context.Context, config project.Config, local *stack.Stack, source string) error {
+// startStack writes the Compose file and starts the services of profile.
+func (cli *cli) startStack(ctx context.Context, config project.Config, local *stack.Stack, source string, profile stack.Profile) error {
 	images := stack.Images{Tag: stack.TagFor(cli.environment.Version)}
 	if source != "" {
 		absolute, err := filepath.Abs(source)
@@ -183,7 +187,7 @@ func (cli *cli) startStack(ctx context.Context, config project.Config, local *st
 		}
 		images.SourceFolder = absolute
 	}
-	composeFile, err := stack.ComposeFile(config, images)
+	composeFile, err := stack.ComposeFile(config, images, profile)
 	if err != nil {
 		return err
 	}
@@ -203,38 +207,50 @@ func (cli *cli) startStack(ctx context.Context, config project.Config, local *st
 	return local.Up(ctx, source != "")
 }
 
+const profileHelp = "auth, api (adds rest), backend (adds realtime and storage) or full (adds meta and Studio)"
+
 func (cli *cli) startCommand() *cobra.Command {
-	var source string
+	var source, profileName string
 	command := &cobra.Command{
 		Use:   "start",
 		Short: "Start the project's local stack and print its URLs and keys",
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
+			profile, err := stack.ParseProfile(profileName)
+			if err != nil {
+				return err
+			}
 			config, secrets, local, err := cli.load()
 			if err != nil {
 				return err
 			}
-			if err := cli.startStack(command.Context(), config, local, source); err != nil {
+			if err := cli.startStack(command.Context(), config, local, source, profile); err != nil {
 				return err
 			}
-			cli.printf("\nBaseveo is running for project %s.\n\n", config.ProjectID)
-			cli.printConnection(config, secrets)
+			cli.printf("\nBaseveo is running for project %s, with the %s profile.\n\n", config.ProjectID, profile)
+			cli.printConnection(config, secrets, profile)
 			return nil
 		},
 	}
 	command.Flags().StringVar(&source, "source", "", "folder holding the baseveo-<service> repositories, to build the images instead of pulling them")
+	command.Flags().StringVar(&profileName, "profile", string(stack.ProfileFull), "services to run: "+profileHelp)
 	return command
 }
 
-func (cli *cli) printConnection(config project.Config, secrets project.Secrets) {
+func (cli *cli) printConnection(config project.Config, secrets project.Secrets, profile stack.Profile) {
 	writer := tabwriter.NewWriter(cli.environment.Stdout, 0, 0, 2, ' ', 0)
-	rows := [][2]string{
-		{"Studio URL", project.LocalStudioURL(config)},
-		{"API URL", project.LocalAPIURL(config)},
-		{"Database URL", project.LocalDatabaseURL(config, secrets)},
-		{"anon key", secrets.AnonKey},
-		{"service_role key", secrets.ServiceRoleKey + "  (servers only: it bypasses row level security)"},
+	var rows [][2]string
+	if profile.Runs("studio") {
+		rows = append(rows, [2]string{"Studio URL", project.LocalStudioURL(config)})
 	}
+	rows = append(rows, [2]string{"API URL", project.LocalAPIURL(config)})
+	if profile.HasProjectDatabase() {
+		rows = append(rows, [2]string{"Database URL", project.LocalDatabaseURL(config, secrets)})
+	}
+	rows = append(rows,
+		[2]string{"anon key", secrets.AnonKey},
+		[2]string{"service_role key", secrets.ServiceRoleKey + "  (servers only: it bypasses row level security)"},
+	)
 	for _, row := range rows {
 		if _, err := fmt.Fprintf(writer, "  %s:\t%s\n", row[0], row[1]); err != nil {
 			return
@@ -297,8 +313,12 @@ func (cli *cli) statusCommand() *cobra.Command {
 			if err := writer.Flush(); err != nil {
 				return fmt.Errorf("write status: %w", err)
 			}
-			cli.printf("\n")
-			cli.printConnection(config, secrets)
+			profile, err := local.Profile()
+			if err != nil {
+				return err
+			}
+			cli.printf("\n  Profile: %s\n\n", profile)
+			cli.printConnection(config, secrets, profile)
 			return nil
 		},
 	}
@@ -329,6 +349,13 @@ func (cli *cli) migrationNewCommand() *cobra.Command {
 
 // connect opens the local database of the project.
 func (cli *cli) connect(ctx context.Context, config project.Config, secrets project.Secrets) (*pgxpool.Pool, error) {
+	profile, err := stack.New(cli.root, config, cli.environment.Docker).Profile()
+	if err != nil {
+		return nil, err
+	}
+	if !profile.HasProjectDatabase() {
+		return nil, ErrNoProjectDatabase
+	}
 	poolConfig, err := project.PoolConfig(project.LocalDatabaseURL(config, secrets), config.Database.Schema)
 	if err != nil {
 		return nil, fmt.Errorf("open local database: %w", err)
@@ -355,8 +382,9 @@ func openPool(ctx context.Context, poolConfig *pgxpool.Config) (*pgxpool.Pool, e
 
 func (cli *cli) resetCommand() *cobra.Command {
 	var (
-		confirmed bool
-		source    string
+		confirmed   bool
+		source      string
+		profileName string
 	)
 	command := &cobra.Command{
 		Use:   "reset",
@@ -364,6 +392,11 @@ func (cli *cli) resetCommand() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			config, secrets, local, err := cli.load()
+			if err != nil {
+				return err
+			}
+			// Before anything is deleted: a wrong name must cost nothing.
+			profile, err := resetProfile(local, profileName)
 			if err != nil {
 				return err
 			}
@@ -380,8 +413,12 @@ func (cli *cli) resetCommand() *cobra.Command {
 					return err
 				}
 			}
-			if err := cli.startStack(command.Context(), config, local, source); err != nil {
+			if err := cli.startStack(command.Context(), config, local, source, profile); err != nil {
 				return err
+			}
+			if !profile.HasProjectDatabase() {
+				cli.printf("The auth profile has no database for the project: no migration was applied.\n")
+				return nil
 			}
 			if err := cli.push(command.Context(), config, secrets, pushOptions{}); err != nil {
 				return err
@@ -391,7 +428,16 @@ func (cli *cli) resetCommand() *cobra.Command {
 	}
 	command.Flags().BoolVar(&confirmed, "yes", false, "do not ask for confirmation")
 	command.Flags().StringVar(&source, "source", "", "folder holding the baseveo-<service> repositories, as for start")
+	command.Flags().StringVar(&profileName, "profile", "", "services to run, as for start; by default those of the last start")
 	return command
+}
+
+// resetProfile is the named profile, or the one the stack was last started with.
+func resetProfile(local *stack.Stack, name string) (stack.Profile, error) {
+	if name == "" {
+		return local.Profile()
+	}
+	return stack.ParseProfile(name)
 }
 
 // seed loads baseveo/seed.sql, when the project has one, after the migrations of db reset.

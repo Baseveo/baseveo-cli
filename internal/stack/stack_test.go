@@ -49,7 +49,12 @@ type composeFile struct {
 
 func render(t *testing.T, images stack.Images) composeFile {
 	t.Helper()
-	rendered, err := stack.ComposeFile(project.NewConfig("notes"), images)
+	return renderProfile(t, images, stack.ProfileFull)
+}
+
+func renderProfile(t *testing.T, images stack.Images, profile stack.Profile) composeFile {
+	t.Helper()
+	rendered, err := stack.ComposeFile(project.NewConfig("notes"), images, profile)
 	require.NoError(t, err)
 	var parsed composeFile
 	require.NoError(t, yaml.Unmarshal(rendered, &parsed))
@@ -86,7 +91,7 @@ func TestTheComposeFilePublishesOnlyTheGatewayStudioAndDatabaseOnTheLoopback(t *
 func TestStudioCallsTheGatewayWithTheKeyOnItsServer(t *testing.T) {
 	config := project.NewConfig("notes")
 	config.Database.Schema = "shop"
-	rendered, err := stack.ComposeFile(config, stack.Images{Tag: "latest"})
+	rendered, err := stack.ComposeFile(config, stack.Images{Tag: "latest"}, stack.ProfileFull)
 	require.NoError(t, err)
 	var parsed composeFile
 	require.NoError(t, yaml.Unmarshal(rendered, &parsed))
@@ -224,11 +229,11 @@ func TestOnlyAuthGetsTheMFAKeys(t *testing.T) {
 
 func TestAnonymousSignInIsOffUnlessTheProjectTurnsItOn(t *testing.T) {
 	config := project.NewConfig("notes")
-	off, err := stack.ComposeFile(config, stack.Images{Tag: "latest"})
+	off, err := stack.ComposeFile(config, stack.Images{Tag: "latest"}, stack.ProfileFull)
 	require.NoError(t, err)
 	config.Auth.AnonymousSignIn = true
 
-	on, err := stack.ComposeFile(config, stack.Images{Tag: "latest"})
+	on, err := stack.ComposeFile(config, stack.Images{Tag: "latest"}, stack.ProfileFull)
 
 	require.NoError(t, err)
 	assert.Contains(t, string(off), `ANONYMOUS_SIGN_IN_ENABLED: "false"`)
@@ -293,7 +298,7 @@ func onProjectStack(commands ...[]string) [][]string {
 }
 
 func TestUpAndDownRunComposeOnTheProjectStack(t *testing.T) {
-	startPostgres := []string{"up", "--detach", "--wait", "postgres"}
+	startPostgres := []string{"up", "--detach", "--wait", "--wait-timeout", "180", "--remove-orphans", "postgres"}
 	createUsers := []string{"exec", "-T", "--env", "PGOPTIONS=-c client_min_messages=warning", "postgres", "bash", "/docker-entrypoint-initdb.d/10-baseveo-users.sh"}
 	tests := []struct {
 		name   string
@@ -303,12 +308,12 @@ func TestUpAndDownRunComposeOnTheProjectStack(t *testing.T) {
 		{
 			name:   "up creates the database users before the services start",
 			action: func(s *stack.Stack) error { return s.Up(context.Background(), false) },
-			want:   onProjectStack(startPostgres, createUsers, []string{"up", "--detach", "--wait"}),
+			want:   onProjectStack(startPostgres, createUsers, []string{"up", "--detach", "--wait", "--wait-timeout", "180"}),
 		},
 		{
 			name:   "up with build",
 			action: func(s *stack.Stack) error { return s.Up(context.Background(), true) },
-			want:   onProjectStack(startPostgres, createUsers, []string{"up", "--detach", "--wait", "--build"}),
+			want:   onProjectStack(startPostgres, createUsers, []string{"up", "--detach", "--wait", "--wait-timeout", "180", "--build"}),
 		},
 		{
 			name:   "down keeping data",
