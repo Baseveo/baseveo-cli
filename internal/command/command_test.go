@@ -69,3 +69,9 @@ func TestMigrationNewNeedsAName(t *testing.T) {
 
 	assert.ErrorContains(t, err, "accepts 1 arg")
 }
+
+func TestStartRefusesAnUnknownProfileBeforeReadingTheProject(t *testing.T) {
+	_, err := run("start", "--profile", "small")
+
+	assert.ErrorContains(t, err, `unknown profile "small": use one of auth, api, backend, full`)
+}

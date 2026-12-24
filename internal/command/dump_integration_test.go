@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,7 +27,7 @@ import (
 type postgresOnly struct{ stack.ExecDocker }
 
 func (d postgresOnly) Run(ctx context.Context, args ...string) error {
-	if args[len(args)-1] == "--wait" {
+	if slices.Contains(args, "--wait") && args[len(args)-1] != "postgres" {
 		return nil
 	}
 	return d.ExecDocker.Run(ctx, args...)

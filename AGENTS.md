@@ -20,7 +20,7 @@ Baseveo's Go CLI (`baseveo`). Commands and usage in `README.md`.
 - `cmd/baseveo/main.go` only wires the real environment (`command.Environment`); the version is injected at release: `-ldflags "-X main.version=..."`.
 - `internal/command`: cobra tree, one function per command; everything that leaves the process goes through `Environment` (output, Docker, clock, randomness, environment variables).
 - `internal/project`: `baseveo/config.yaml`, `baseveo/.env`, files created by `init`. Pure part unit-tested, file reading and writing in `files.go`.
-- `internal/stack`: embedded Compose template (`compose.yaml.tmpl`), `Docker` interface, `ExecDocker` that runs the real command.
+- `internal/stack`: embedded Compose template (`compose.yaml.tmpl`), profiles (`profile.go`, the same names and services as `baseveo-infra` and the gateway; the generated Compose file only holds the services of the profile, and is where the last profile is read from), `Docker` interface, `ExecDocker` that runs the real command.
 - `internal/migration`: migration names, pending migrations, applying them with `baseveo-go/migrate` (`baseveo_migrations` schema).
 - `internal/licenses`: license texts of the standard library and of `vendor/`, printed by `baseveo licenses`; a test fails when `modules.txt` no longer matches `vendor/`.
 - `internal/typegen`: reading the catalog and rendering zod schemas, tables and views (`typegen.go`) and callable functions (`functions.go`, same exclusions as `baseveo-rest`).

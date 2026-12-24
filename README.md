@@ -43,12 +43,12 @@ Each project has its own Docker stack (`baseveo-<project_id>`): several projects
 | Command | Role |
 | --- | --- |
 | `baseveo init [--project-id id]` | Creates `baseveo/`; the identifier comes from the folder name by default |
-| `baseveo start [--source folder]` | Runs the stack and waits until it is up, then prints the Studio and API URLs and the keys |
+| `baseveo start [--profile name] [--source folder]` | Runs the services of a [profile](#profiles), all of them by default, waits until they are ready, then prints the URLs and the keys |
 | `baseveo stop` | Stops the stack, keeping its data |
-| `baseveo status` | Container status, URLs and keys |
+| `baseveo status` | Container status, profile, URLs and keys |
 | `baseveo migration new <name>` | Creates `baseveo/migrations/<UTC date>_<name>.sql` |
 | `baseveo db push [--remote] [--yes] [--dry-run]` | Applies pending migrations, all in one transaction, to the local database or with `--remote` to a server's (see [Production](#production)); `--dry-run` only lists them |
-| `baseveo db reset [--yes] [--source folder]` | Deletes rows, users and files, restarts the stack and applies all migrations, then `baseveo/seed.sql` |
+| `baseveo db reset [--yes] [--profile name] [--source folder]` | Deletes rows, users and files, restarts the stack, with the profile of the last `start` by default, and applies all migrations, then `baseveo/seed.sql` |
 | `baseveo db dump [--data-only] [--schema name] [--file path]` | Writes the schema of the project's tables, or their rows as `INSERT` statements, as SQL |
 | `baseveo gen types [-o file]` | Writes a zod schema and a type per table and view of the exposed schema |
 | `baseveo licenses` | Prints the licenses of the software the CLI contains |
@@ -56,6 +56,25 @@ Each project has its own Docker stack (`baseveo-<project_id>`): several projects
 `--workdir folder` chooses the project root, the current folder by default.
 
 Applied migrations are recorded in `baseveo_migrations.schema_migrations`, separately from the services' migrations. A name without a schema (`CREATE TABLE todos`) goes into the exposed schema from `config.yaml`. A migration that was already applied must not be changed: write a new one.
+
+## Profiles
+
+`baseveo start --profile` runs only a part of the services:
+
+| Profile | Services | Studio |
+| --- | --- | --- |
+| `auth` | gateway, auth | no |
+| `api` | gateway, auth, rest | no |
+| `backend` | gateway, auth, rest, realtime, storage | no |
+| `full` (default) | gateway, auth, rest, realtime, storage, meta, studio | yes |
+
+Postgres runs in every profile. The gateway answers `404 service_disabled` for a service that the profile leaves out.
+
+To change the profile, run `start` again with another one, without `stop` first. The services left out are removed and their database users can no longer log in; rows, accounts and files stay, and come back with a larger profile. `start` without `--profile` always runs `full`.
+
+With `auth`, the project has no database user: `db push`, `db dump` and `gen types` stop and ask for a larger profile, and `db reset` applies no migration.
+
+`start` returns once each service answers that it is ready. A service that is still not ready after about two and a half minutes makes it fail, with the command that shows the logs. Later, `baseveo status` shows as `unhealthy` a service that lost what it needs, such as the database; it becomes `healthy` again by itself.
 
 ## Production
 
