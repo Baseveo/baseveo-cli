@@ -119,7 +119,7 @@ Back up the server first: the transaction undoes a migration that fails, not one
 
 ## Edge functions
 
-[Edge functions](https://github.com/Baseveo/baseveo-docs/blob/main/functions.md) run your TypeScript on the project's server: a payment webhook, an email, a call that needs a secret.
+[Edge functions](https://github.com/Baseveo/baseveo-functions/blob/main/functions.md) run your TypeScript on the project's server: a payment webhook, an email, a call that needs a secret.
 
 ```bash
 baseveo functions new hello        # baseveo/functions/hello/index.ts and function.json
@@ -132,7 +132,7 @@ baseveo functions serve            # deploys them again at each change, and prin
 | In `baseveo/functions/` | |
 | --- | --- |
 | `<name>/index.ts` | the function; `index.tsx` and `index.js` work too |
-| `<name>/function.json` | its [settings](https://github.com/Baseveo/baseveo-docs/blob/main/functions.md#settings): `access`, `schedules`, limits |
+| `<name>/function.json` | its [settings](https://github.com/Baseveo/baseveo-functions/blob/main/functions.md#settings): `access`, `schedules`, limits |
 | `<name>/assets/` | files it reads, at `./assets/` |
 | `<name>/.env` | its secrets for the local stack, ignored by git and never sent to a server |
 | `_shared/` | code that several functions import |
