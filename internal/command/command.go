@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/spf13/cobra"
 
+	"github.com/baseveo/baseveo-cli/internal/functions"
 	"github.com/baseveo/baseveo-cli/internal/licenses"
 	"github.com/baseveo/baseveo-cli/internal/migration"
 	"github.com/baseveo/baseveo-cli/internal/project"
@@ -76,7 +77,7 @@ func NewRoot(environment Environment) *cobra.Command {
 	generateCommand := &cobra.Command{Use: "gen", Short: "Generate code from the database schema"}
 	generateCommand.AddCommand(cli.typesCommand())
 
-	root.AddCommand(migrationCommand, databaseCommand, generateCommand, cli.licensesCommand())
+	root.AddCommand(migrationCommand, databaseCommand, generateCommand, cli.functionsCommand(), cli.doctorCommand(), cli.licensesCommand())
 	return root
 }
 
@@ -177,8 +178,9 @@ func neverStarted(local *stack.Stack) (bool, error) {
 	return false, nil
 }
 
-// startStack writes the Compose file and starts the services of profile.
-func (cli *cli) startStack(ctx context.Context, config project.Config, local *stack.Stack, source string, profile stack.Profile) error {
+// startStack writes the Compose file and starts the services of profile, with the one of edge
+// functions when the project has some.
+func (cli *cli) startStack(ctx context.Context, config project.Config, local *stack.Stack, source string, profile stack.Profile, withoutFunctions bool) error {
 	images := stack.Images{Tag: stack.TagFor(cli.environment.Version)}
 	if source != "" {
 		absolute, err := filepath.Abs(source)
@@ -187,7 +189,19 @@ func (cli *cli) startStack(ctx context.Context, config project.Config, local *st
 		}
 		images.SourceFolder = absolute
 	}
-	composeFile, err := stack.ComposeFile(config, images, profile)
+	runsFunctions, err := cli.hasFunctions()
+	if err != nil {
+		return err
+	}
+	var options *stack.Functions
+	if runsFunctions && !withoutFunctions {
+		host, err := local.PrepareFunctions(ctx)
+		if err != nil {
+			return fmt.Errorf("%w\nbaseveo start --without-functions starts the other services", err)
+		}
+		options = &stack.Functions{AppArmor: host.AppArmor()}
+	}
+	composeFile, err := stack.ComposeFile(config, images, profile, options)
 	if err != nil {
 		return err
 	}
@@ -211,6 +225,7 @@ const profileHelp = "auth, api (adds rest), backend (adds realtime and storage) 
 
 func (cli *cli) startCommand() *cobra.Command {
 	var source, profileName string
+	var withoutFunctions bool
 	command := &cobra.Command{
 		Use:   "start",
 		Short: "Start the project's local stack and print its URLs and keys",
@@ -224,7 +239,7 @@ func (cli *cli) startCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := cli.startStack(command.Context(), config, local, source, profile); err != nil {
+			if err := cli.startStack(command.Context(), config, local, source, profile, withoutFunctions); err != nil {
 				return err
 			}
 			cli.printf("\nBaseveo is running for project %s, with the %s profile.\n\n", config.ProjectID, profile)
@@ -234,6 +249,7 @@ func (cli *cli) startCommand() *cobra.Command {
 	}
 	command.Flags().StringVar(&source, "source", "", "folder holding the baseveo-<service> repositories, to build the images instead of pulling them")
 	command.Flags().StringVar(&profileName, "profile", string(stack.ProfileFull), "services to run: "+profileHelp)
+	command.Flags().BoolVar(&withoutFunctions, "without-functions", false, "leave out the service of edge functions, for a machine that cannot isolate them")
 	return command
 }
 
@@ -386,6 +402,8 @@ func (cli *cli) resetCommand() *cobra.Command {
 		confirmed   bool
 		source      string
 		profileName string
+
+		withoutFunctions bool
 	)
 	command := &cobra.Command{
 		Use:   "reset",
@@ -414,14 +432,18 @@ func (cli *cli) resetCommand() *cobra.Command {
 					return err
 				}
 			}
-			if err := cli.startStack(command.Context(), config, local, source, profile); err != nil {
+			if err := cli.startStack(command.Context(), config, local, source, profile, withoutFunctions); err != nil {
 				return err
 			}
 			if !profile.HasProjectDatabase() {
 				cli.printf("The auth profile has no database for the project: no migration was applied.\n")
-				return nil
+				return cli.redeploy(command.Context(), withoutFunctions)
 			}
 			if err := cli.push(command.Context(), config, secrets, pushOptions{}); err != nil {
+				return err
+			}
+			// Before the rows of the seed file, whose triggers may call functions.
+			if err := cli.redeploy(command.Context(), withoutFunctions); err != nil {
 				return err
 			}
 			return cli.seed(command.Context(), config, secrets)
@@ -430,7 +452,26 @@ func (cli *cli) resetCommand() *cobra.Command {
 	command.Flags().BoolVar(&confirmed, "yes", false, "do not ask for confirmation")
 	command.Flags().StringVar(&source, "source", "", "folder holding the baseveo-<service> repositories, as for start")
 	command.Flags().StringVar(&profileName, "profile", "", "services to run, as for start; by default those of the last start")
+	command.Flags().BoolVar(&withoutFunctions, "without-functions", false, "leave out the service of edge functions, as for start")
 	return command
+}
+
+// redeploy puts the functions of the project on the stack that db reset emptied.
+func (cli *cli) redeploy(ctx context.Context, withoutFunctions bool) error {
+	names, err := functions.Names(cli.root)
+	if err != nil || len(names) == 0 || withoutFunctions {
+		return err
+	}
+	target, err := cli.openTarget(ctx, false)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := cli.deployOnce(ctx, target, name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // resetProfile is the named profile, or the one the stack was last started with.
@@ -544,11 +585,11 @@ func (cli *cli) typesCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			functions, err := typegen.ReadFunctions(command.Context(), pool, config.Database.Schema)
+			callable, err := typegen.ReadFunctions(command.Context(), pool, config.Database.Schema)
 			if err != nil {
 				return err
 			}
-			rendered, err := typegen.Render(config.Database.Schema, relations, functions)
+			rendered, err := typegen.Render(config.Database.Schema, relations, callable)
 			if err != nil {
 				return err
 			}

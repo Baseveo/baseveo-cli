@@ -17,7 +17,7 @@ func ApplicationSchemas(ctx context.Context, pool *pgxpool.Pool, requested []str
 	rows, err := pool.Query(ctx, `
  SELECT n.nspname FROM pg_catalog.pg_namespace n
  WHERE n.nspname NOT IN ('auth','storage','realtime','rest','baseveo','baseveo_guard',
- 'baseveo_migrations','baseveo_studio','information_schema','cron')
+ 'baseveo_migrations','baseveo_studio','baseveo_functions','information_schema','cron')
  AND left(n.nspname,3) <> 'pg_'
  AND NOT EXISTS (SELECT FROM pg_catalog.pg_extension e
    WHERE e.extnamespace=n.oid AND n.nspname <> 'public')
