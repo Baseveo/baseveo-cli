@@ -82,7 +82,7 @@ jobs:
           BRANCH: ${{ github.head_ref || 'main' }}
         run: |
           set -euo pipefail
-          for name in infra gateway auth rest realtime storage meta studio; do
+          for name in infra functions gateway auth rest realtime storage meta studio; do
             repo=Baseveo/baseveo-$name
             sha=$(gh api "repos/$repo/commits/heads%2F${BRANCH//\//%2F}" --jq .sha 2>/dev/null) ||
               sha=$(gh api "repos/$repo/commits/main" --jq .sha)
@@ -101,18 +101,17 @@ jobs:
           set -euo pipefail
           bash action/test.sh
           make release VERSION=v1.2.3 PLATFORMS=linux/amd64
-          docker build --quiet --tag ghcr.io/baseveo/baseveo-functions:v1.2.3 "$RUNNER_TEMP/sources/baseveo-infra/services/functions"
+          docker build --quiet --tag ghcr.io/baseveo/baseveo-functions:v1.2.3 "$RUNNER_TEMP/sources/baseveo-functions"
           cli=$PWD/dist/v1.2.3/baseveo_v1.2.3_linux_amd64
           mkdir -p "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/app"
           "$cli" init --project-id action
           "$cli" functions new hello
-          mkdir baseveo/functions/_shared
           echo "export const text: string = 'shared'" > baseveo/functions/_shared/text.ts
           printf "import { text } from '../_shared/text.ts'\nexport default () => new Response(text)\n" > baseveo/functions/hello/index.ts
           echo "RELEASE=$GITHUB_WORKSPACE/dist/v1.2.3" >> "$GITHUB_ENV"
           echo "$GITHUB_WORKSPACE/action/testdata" >> "$GITHUB_PATH"
       - name: Check a good project with the action
-        uses: ./
+        uses: ./ # zizmor: ignore[self-repository] The short form is not documented for an action at the root.
         with:
           version: v1.2.3
           directory: ${{ runner.temp }}/app
@@ -120,7 +119,7 @@ jobs:
       - name: Check a wrong project with the action
         id: wrong
         continue-on-error: true
-        uses: ./
+        uses: ./ # zizmor: ignore[self-repository] The short form is not documented for an action at the root.
         with:
           version: v1.2.3
           directory: ${{ runner.temp }}/app
