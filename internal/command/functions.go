@@ -85,8 +85,12 @@ func (cli *cli) openTarget(ctx context.Context, remote bool) (target, error) {
 	switch {
 	case index >= 0:
 		// The same Deno bundles and runs, also when the images are built from sources.
-		if states[index].Image != "" {
-			bundler.Image = states[index].Image
+		image, err := local.ImageOf(ctx, states[index])
+		if err != nil {
+			return target{}, err
+		}
+		if image != "" {
+			bundler.Image = image
 		}
 	case slices.ContainsFunc(states, func(state stack.ServiceState) bool { return state.State == "running" }):
 		return target{}, ErrNoLocalFunctions
