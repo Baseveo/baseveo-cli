@@ -63,7 +63,7 @@ func TestEachServiceIsCheckedWithItsOwnReadinessCommand(t *testing.T) {
 func TestProfileOfReadsTheProfileOfTheComposeFile(t *testing.T) {
 	for _, profile := range stack.Profiles {
 		t.Run(string(profile), func(t *testing.T) {
-			rendered, err := stack.ComposeFile(project.NewConfig("notes"), stack.Images{Tag: "latest"}, profile)
+			rendered, err := stack.ComposeFile(project.NewConfig("notes"), stack.Images{Tag: "latest"}, profile, nil)
 			require.NoError(t, err)
 
 			got, err := stack.ProfileOf(rendered)

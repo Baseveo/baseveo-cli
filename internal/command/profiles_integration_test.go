@@ -71,7 +71,7 @@ func TestTheProfilesAreThoseOfInfra(t *testing.T) {
 	assert.Equal(t, string(script), string(stack.UsersScript), "10-baseveo-users.sh differs from baseveo-infra")
 	for _, profile := range stack.Profiles {
 		t.Run(string(profile), func(t *testing.T) {
-			rendered, err := stack.ComposeFile(project.NewConfig("parity"), stack.Images{Tag: "latest"}, profile)
+			rendered, err := stack.ComposeFile(project.NewConfig("parity"), stack.Images{Tag: "latest"}, profile, nil)
 			require.NoError(t, err)
 			file := filepath.Join(t.TempDir(), "docker-compose.yml")
 			require.NoError(t, os.WriteFile(file, rendered, 0o600))

@@ -188,6 +188,11 @@ type Secrets struct {
 	// SSRApplicationKey names a server-rendered application to the gateway, which then opens
 	// sessions kept in a cookie for it. For the application's server only.
 	SSRApplicationKey string
+	// For edge functions, which only run in a project that has some: the password of their own
+	// database user, what the gateway sends their service, and what encrypts their secrets.
+	FunctionsDatabasePassword string
+	FunctionsServiceSecret    string
+	FunctionsEncryptionKey    string
 }
 
 // secretKind says how a secret is drawn.
@@ -237,6 +242,9 @@ var secretSpecs = []secretSpec{
 	{name: "META_SERVICE_SECRET", kind: key, addedLater: true},
 	{name: "MFA_ENCRYPTION_KEY", kind: encryptionKey, addedLater: true},
 	{name: "SSR_APPLICATION_KEY", kind: key, addedLater: true},
+	{name: "FUNCTIONS_DB_PASSWORD", kind: password, addedLater: true},
+	{name: "FUNCTIONS_SERVICE_SECRET", kind: key, addedLater: true},
+	{name: "FUNCTIONS_ENCRYPTION_KEY", kind: encryptionKey, addedLater: true},
 }
 
 func (secrets *Secrets) byName() map[string]*string {
@@ -258,6 +266,9 @@ func (secrets *Secrets) byName() map[string]*string {
 		"META_SERVICE_SECRET":       &secrets.MetaServiceSecret,
 		"MFA_ENCRYPTION_KEY":        &secrets.MFAEncryptionKey,
 		"SSR_APPLICATION_KEY":       &secrets.SSRApplicationKey,
+		"FUNCTIONS_DB_PASSWORD":     &secrets.FunctionsDatabasePassword,
+		"FUNCTIONS_SERVICE_SECRET":  &secrets.FunctionsServiceSecret,
+		"FUNCTIONS_ENCRYPTION_KEY":  &secrets.FunctionsEncryptionKey,
 	}
 }
 

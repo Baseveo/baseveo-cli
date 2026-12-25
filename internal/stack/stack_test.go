@@ -54,7 +54,7 @@ func render(t *testing.T, images stack.Images) composeFile {
 
 func renderProfile(t *testing.T, images stack.Images, profile stack.Profile) composeFile {
 	t.Helper()
-	rendered, err := stack.ComposeFile(project.NewConfig("notes"), images, profile)
+	rendered, err := stack.ComposeFile(project.NewConfig("notes"), images, profile, nil)
 	require.NoError(t, err)
 	var parsed composeFile
 	require.NoError(t, yaml.Unmarshal(rendered, &parsed))
@@ -91,7 +91,7 @@ func TestTheComposeFilePublishesOnlyTheGatewayStudioAndDatabaseOnTheLoopback(t *
 func TestStudioCallsTheGatewayWithTheKeyOnItsServer(t *testing.T) {
 	config := project.NewConfig("notes")
 	config.Database.Schema = "shop"
-	rendered, err := stack.ComposeFile(config, stack.Images{Tag: "latest"}, stack.ProfileFull)
+	rendered, err := stack.ComposeFile(config, stack.Images{Tag: "latest"}, stack.ProfileFull, nil)
 	require.NoError(t, err)
 	var parsed composeFile
 	require.NoError(t, yaml.Unmarshal(rendered, &parsed))
@@ -243,11 +243,11 @@ func TestOnlyTheGatewayGetsTheApplicationKeys(t *testing.T) {
 
 func TestAnonymousSignInIsOffUnlessTheProjectTurnsItOn(t *testing.T) {
 	config := project.NewConfig("notes")
-	off, err := stack.ComposeFile(config, stack.Images{Tag: "latest"}, stack.ProfileFull)
+	off, err := stack.ComposeFile(config, stack.Images{Tag: "latest"}, stack.ProfileFull, nil)
 	require.NoError(t, err)
 	config.Auth.AnonymousSignIn = true
 
-	on, err := stack.ComposeFile(config, stack.Images{Tag: "latest"}, stack.ProfileFull)
+	on, err := stack.ComposeFile(config, stack.Images{Tag: "latest"}, stack.ProfileFull, nil)
 
 	require.NoError(t, err)
 	assert.Contains(t, string(off), `ANONYMOUS_SIGN_IN_ENABLED: "false"`)

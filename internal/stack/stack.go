@@ -43,6 +43,23 @@ type Images struct {
 	SourceFolder string
 }
 
+// Functions says how the stack runs edge functions; nil without them.
+type Functions struct {
+	// AppArmor is the profile of their container: "unconfined" where Docker has no AppArmor.
+	AppArmor string
+}
+
+//go:embed functions-seccomp.json
+var functionsSeccomp []byte
+
+//go:embed functions-apparmor.profile
+var functionsAppArmor []byte
+
+// FunctionsImage is the published image of the service of edge functions, whose Deno bundles too.
+func FunctionsImage(images Images) string {
+	return fmt.Sprintf("%s/baseveo-functions:%s", Registry, images.Tag)
+}
+
 // TagFor gives the image tag matching a CLI version, so a CLI runs the services it was released with.
 func TagFor(version string) string {
 	if version == "" || version == "dev" {
@@ -62,6 +79,22 @@ type composeValues struct {
 	AnonymousSignIn bool
 	Profile         Profile
 	images          Images
+	functions       *Functions
+}
+
+// Functions tells the template whether the project has edge functions.
+func (values composeValues) Functions() bool { return values.functions != nil }
+
+// AppArmor is the AppArmor profile of the service of edge functions.
+func (values composeValues) AppArmor() string { return values.functions.AppArmor }
+
+// FunctionsImage writes the image or build line of the service of edge functions, whose sources are
+// in baseveo-infra until its own repository exists.
+func (values composeValues) FunctionsImage() string {
+	if values.images.SourceFolder != "" {
+		return "    build: " + quote(filepath.Join(values.images.SourceFolder, "baseveo-infra", "services", "functions"))
+	}
+	return "    image: " + FunctionsImage(values.images)
 }
 
 // Image writes the image or build line of a service, indented for the template.
@@ -92,8 +125,9 @@ func Name(config project.Config) string {
 	return "baseveo-" + config.ProjectID
 }
 
-// ComposeFile renders the Compose file of the project's stack, with the services of profile.
-func ComposeFile(config project.Config, images Images, profile Profile) ([]byte, error) {
+// ComposeFile renders the Compose file of the project's stack, with the services of profile, and the
+// one of edge functions when functions is not nil: it belongs to no profile.
+func ComposeFile(config project.Config, images Images, profile Profile, functions *Functions) ([]byte, error) {
 	var buffer bytes.Buffer
 	err := parsedTemplate.Execute(&buffer, composeValues{
 		ProjectID:       config.ProjectID,
@@ -105,6 +139,7 @@ func ComposeFile(config project.Config, images Images, profile Profile) ([]byte,
 		AnonymousSignIn: config.Auth.AnonymousSignIn,
 		Profile:         profile,
 		images:          images,
+		functions:       functions,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("render compose file: %w", err)
@@ -198,6 +233,7 @@ type ServiceState struct {
 	Service string `json:"Service"`
 	State   string `json:"State"`
 	Health  string `json:"Health"`
+	Image   string `json:"Image"`
 }
 
 // Status lists the stack's containers, empty when it is stopped.

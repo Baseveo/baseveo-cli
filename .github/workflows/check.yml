@@ -78,16 +78,21 @@ jobs:
         env:
           # The repositories are public: the token only raises the API's rate limit.
           GH_TOKEN: ${{ github.token }}
+          # A change that needs several repositories has the same branch in each.
+          BRANCH: ${{ github.head_ref || 'main' }}
         run: |
           set -euo pipefail
           for name in infra gateway auth rest realtime storage meta studio; do
             repo=Baseveo/baseveo-$name
-            sha=$(gh api "repos/$repo/commits/main" --jq .sha)
+            sha=$(gh api "repos/$repo/commits/heads%2F${BRANCH//\//%2F}" --jq .sha 2>/dev/null) ||
+              sha=$(gh api "repos/$repo/commits/main" --jq .sha)
             mkdir -p "$RUNNER_TEMP/sources/baseveo-$name"
             gh api "repos/$repo/tarball/$sha" | tar -xz --strip-components=1 -C "$RUNNER_TEMP/sources/baseveo-$name"
             echo "- [$repo@$sha](https://github.com/$repo/commit/$sha)" >> "$GITHUB_STEP_SUMMARY"
           done
-      - name: Test the profiles
+      - name: Allow the sandbox of edge functions in AppArmor
+        run: sudo apparmor_parser --replace internal/stack/functions-apparmor.profile
+      - name: Test the profiles and edge functions
         run: BASEVEO_CLI_TEST_SOURCE="$RUNNER_TEMP/sources" go test -race -count=1 -tags integration -run 'Profile|SlowService' ./internal/command
 
   # Builds the npm packages as release.yml does; the next job installs them on each system.

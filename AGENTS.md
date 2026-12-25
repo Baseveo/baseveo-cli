@@ -23,6 +23,7 @@ Baseveo's Go CLI (`baseveo`). Commands and usage in `README.md`.
 - `internal/stack`: embedded Compose template (`compose.yaml.tmpl`), profiles (`profile.go`, the same names and services as `baseveo-infra` and the gateway; the generated Compose file only holds the services of the profile, and is where the last profile is read from), `Docker` interface, `ExecDocker` that runs the real command.
 - `internal/migration`: migration names, pending migrations, applying them with `baseveo-go/migrate` (`baseveo_migrations` schema).
 - `internal/licenses`: license texts of the standard library and of `vendor/`, printed by `baseveo licenses`; a test fails when `modules.txt` no longer matches `vendor/`.
+- `internal/functions`: the project's edge functions: reading `baseveo/functions` (`source.go`), the files of `functions new` (`template.go`), the bundle made with the Deno of the service's image (`bundle.go`) and the administration routes (`client.go`). The commands are in `internal/command/functions.go` and `functions_logs.go`.
 - `internal/typegen`: reading the catalog and rendering zod schemas, tables and views (`typegen.go`) and callable functions (`functions.go`, same exclusions as `baseveo-rest`).
 
 ## Rules not to break
@@ -35,6 +36,8 @@ Baseveo's Go CLI (`baseveo`). Commands and usage in `README.md`.
 - No service or CLI command connects as a superuser: services use `baseveo_authenticator` for the requests of rest, storage and realtime, and `baseveo_platform` (rest, storage), `baseveo_api` (meta), `baseveo_auth` or `baseveo_realtime` for the rest, `db push`, `db reset`, `db dump` and `gen types` use `baseveo_api`. The superuser is only used by `10-baseveo-users.sh`, which `start` runs every time.
 - `db push` never runs `roles.sql` (`EnsureRoles`): the server's services install the roles and the `baseveo.*` helpers. `db push --remote` calls `migration.CheckTarget` before anything else, and no flag skips it.
 - Keep the dump schema policy in `internal/stack/dump.go` (`ApplicationSchemas`). Always exclude the service, migration, Studio, extension and PostgreSQL schemas listed there, even for explicit selections. Never call pg_dump with an empty selection.
+- Edge functions belong to no profile: `start` runs their service when `baseveo/functions` has a function, after `PrepareFunctions` checked the machine. It never runs them with less isolation than on a server.
+- `BASEVEO_SERVICE_ROLE_KEY` and the value of a secret are never an argument, and no error holds them. What a function wrote goes through `functions.Printable` before the terminal.
 - No cloud command as long as the cloud API does not exist: no faking.
 
 ## Conventions
@@ -42,4 +45,5 @@ Baseveo's Go CLI (`baseveo`). Commands and usage in `README.md`.
 - Imports grouped as stdlib, external, then `github.com/baseveo`. Table-driven tests with testify, Arrange-Act-Assert.
 - The Compose template follows `baseveo-infra/compose/docker-compose.yml`: a change to a service's variable goes into both.
 - `internal/stack/10-baseveo-users.sh` is a copy of `baseveo-infra/compose/postgres/initdb/10-baseveo-users.sh`: the two stay identical (`TestTheProfilesAreThoseOfInfra` compares them, and the services of each profile). A change to both goes into `baseveo-infra` first.
+- `internal/stack/functions-seccomp.json` and `functions-apparmor.profile` are copies of `baseveo-infra/services/functions/docker/`, and stay identical too.
 - `github.com/baseveo/baseveo-go` is vendored in `vendor/`: after a new tag, `go get github.com/baseveo/baseveo-go@<tag> && go mod tidy && go mod vendor && make licenses`.

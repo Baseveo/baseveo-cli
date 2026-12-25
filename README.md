@@ -1,6 +1,6 @@
 # baseveo-cli
 
-Baseveo's developer CLI (`baseveo`): initialize a project, run its stack locally, write and apply its migrations, generate zod schemas of its tables for the SDK.
+Baseveo's developer CLI (`baseveo`): initialize a project, run its stack locally, write and apply its migrations, write and deploy its edge functions, generate zod schemas of its tables for the SDK.
 
 Part of [Baseveo](https://github.com/Baseveo), an open source backend-as-a-service platform.
 
@@ -17,15 +17,16 @@ baseveo start     # runs the project's stack and prints its URL and keys
 `init` writes:
 
 - `baseveo/config.yaml`, to commit: project identifier, local ports (API 54400, Postgres 54401; Studio takes the API's port + 2, 54402), exposed schema (`public`) and, under `auth`, `anonymous_sign_in` (`false` by default; `true` turns on anonymous sign-in);
-- `baseveo/.env`, mode `0600` and ignored by git: Postgres passwords, the key pair that signs access tokens (`JWT_SIGNING_KEY`, for auth only, and `JWT_PUBLIC_KEYS`, for auth, gateway and realtime), `anon` and `service_role` keys, the gateway's secrets for each service, the `MFA_ENCRYPTION_KEY` that encrypts second factors (for auth only), the `SSR_APPLICATION_KEY` of a [server-rendered application](#server-rendered-applications), all drawn at random for this project. To rotate the MFA key, follow the auth service's steps: add `MFA_ENCRYPTION_KEYS` (other keys as `ID:key`, comma separated) and `MFA_ENCRYPTION_KEY_ID` to this file, which the local stack passes to auth only. Keep `MFA_ENCRYPTION_KEY` there, even once nothing needs it: when it is missing, the CLI draws a new one;
+- `baseveo/.env`, mode `0600` and ignored by git: Postgres passwords, the key pair that signs access tokens (`JWT_SIGNING_KEY`, for auth only, and `JWT_PUBLIC_KEYS`, for auth, gateway and realtime), `anon` and `service_role` keys, the gateway's secrets for each service, the `MFA_ENCRYPTION_KEY` that encrypts second factors (for auth only), the `SSR_APPLICATION_KEY` of a [server-rendered application](#server-rendered-applications), the password, the gateway's secret and the encryption key of [edge functions](#edge-functions), all drawn at random for this project. To rotate the MFA key, follow the auth service's steps: add `MFA_ENCRYPTION_KEYS` (other keys as `ID:key`, comma separated) and `MFA_ENCRYPTION_KEY_ID` to this file, which the local stack passes to auth only. Keep `MFA_ENCRYPTION_KEY` there, even once nothing needs it: when it is missing, the CLI draws a new one;
 - `baseveo/.gitignore`, `baseveo/migrations/` and `baseveo/seed.sql`, sample rows that `db reset` loads (only comments at first).
 
-No service connects to Postgres as a superuser. `start` first runs Postgres, then the `10-baseveo-users.sh` script (the same as in `baseveo-infra`), which creates the `anon`, `authenticated` and `service_role` roles and five users:
+No service connects to Postgres as a superuser. `start` first runs Postgres, then the `10-baseveo-users.sh` script (the same as in `baseveo-infra`), which creates the `anon`, `authenticated` and `service_role` roles and six users:
 
 - `baseveo_authenticator` (requests of rest, storage and realtime): `NOINHERIT`, a member of `anon`, `authenticated` and `service_role` only, owning nothing. Each request switches from it to the caller's role, so a `RESET ROLE` in a policy or function returns to it, never to the owner of your tables;
 - `baseveo_platform` (migrations of rest and storage, storage's own queries): owner of the internal schemas (`baseveo`, `rest`, `storage`, `realtime`) and of the `baseveo.*` helpers that policies call;
 - `baseveo_api` (meta, `db push`, `db dump` and `gen types`): owner of the database, of `storage.objects` and `realtime.messages`, where your migrations write policies, and of the `baseveo_realtime` publication. Studio's SQL editor acts as this user: it reads neither the `auth` schema nor the server's files, and runs no programs;
 - `baseveo_auth` (auth): owner of the `auth` schema only;
+- `baseveo_functions` (edge functions): owner of the `baseveo_functions` schema only. It can log in only in a project that has functions;
 - `baseveo_realtime` (migrations and change stream of realtime): acts as `baseveo_platform`, with the additional `REPLICATION` attribute.
 
 The script also installs the `baseveo_guard` event triggers: your migrations and Studio may add policies, grants and comments to the internal tables, and nothing else. The services install the roles and the `baseveo.*` helpers when they start; `db push` never does, so a CLI older or newer than the server cannot replace them.
@@ -61,6 +62,8 @@ Optional lines of `baseveo/.env`, which the local stack passes on:
 | `baseveo db reset [--yes] [--profile name] [--source folder]` | Deletes rows, users and files, restarts the stack, with the profile of the last `start` by default, and applies all migrations, then `baseveo/seed.sql` |
 | `baseveo db dump [--data-only] [--schema name] [--file path]` | Writes the schema of the project's tables, or their rows as `INSERT` statements, as SQL |
 | `baseveo gen types [-o file]` | Writes a zod schema and a type per table and view of the exposed schema |
+| `baseveo functions new\|serve\|deploy\|list\|versions\|rollback\|secrets\|logs\|enable\|disable\|download\|delete` | Writes, runs and deploys [edge functions](#edge-functions), on the local stack or with `--remote` on a server |
+| `baseveo doctor` | Checks that this machine can isolate edge functions |
 | `baseveo licenses` | Prints the licenses of the software the CLI contains |
 
 `--workdir folder` chooses the project root, the current folder by default.
@@ -113,6 +116,51 @@ Each pending migration is listed with the start of its SHA-256, and the server r
 - If a migration that the database already applied was edited since, every `db push`, even `--dry-run`, stops with `an applied migration was changed`. Put the applied content back (from git) and write the change in a new migration. Migrations applied before the CLI recorded digests cannot be checked: they stay unverified, and nothing marks them as verified afterwards.
 
 Back up the server first: the transaction undoes a migration that fails, not one that drops the wrong column. `seed.sql` is never loaded on a server.
+
+## Edge functions
+
+[Edge functions](https://github.com/Baseveo/baseveo-docs/blob/main/functions.md) run your TypeScript on the project's server: a payment webhook, an email, a call that needs a secret.
+
+```bash
+baseveo functions new hello        # baseveo/functions/hello/index.ts and function.json
+baseveo start                      # runs their service as soon as the project has a function
+baseveo functions serve            # deploys them again at each change, and prints their output
+```
+
+`baseveo functions new stripe --access public` starts from a webhook that checks a signature.
+
+| In `baseveo/functions/` | |
+| --- | --- |
+| `<name>/index.ts` | the function; `index.tsx` and `index.js` work too |
+| `<name>/function.json` | its [settings](https://github.com/Baseveo/baseveo-docs/blob/main/functions.md#settings): `access`, `schedules`, limits |
+| `<name>/assets/` | files it reads, at `./assets/` |
+| `<name>/.env` | its secrets for the local stack, ignored by git and never sent to a server |
+| `_shared/` | code that several functions import |
+| `deno.json`, `deno.lock` | optional import map, and the versions of the packages. Commit both |
+
+A function imports npm and JSR packages with `npm:zod@4` and `jsr:@std/encoding@1`. The CLI bundles it with the Deno of the service's image, so Docker is all you need. A function cannot import a file from outside `baseveo/functions`. Files whose name starts with a dot never leave your machine.
+
+The local stack isolates functions exactly as a server does, and refuses to run them otherwise. `baseveo doctor` checks the machine: Docker 28.4 or later, cgroups v2 and, on Linux with AppArmor, a profile that it tells you how to load once. `baseveo start --without-functions` starts everything else.
+
+`db reset` deploys every function of the project again, before the seed file.
+
+### On a server
+
+```bash
+export BASEVEO_URL=https://api.example.com
+read -rs BASEVEO_SERVICE_ROLE_KEY && export BASEVEO_SERVICE_ROLE_KEY
+baseveo functions secrets set hello API_TOKEN --remote   # asks for the value
+baseveo functions deploy --remote                        # every function, or name them
+baseveo functions logs hello --remote --follow
+baseveo functions rollback hello --remote
+```
+
+- `deploy --remote` shows each function, its access and the version it replaces, then asks for `yes`; `--yes` skips the question, for CI. It refuses packages that `deno.lock` does not pin: what runs is what you committed.
+- All functions are read and bundled before the first one changes. Each one then changes alone. If one fails, the command says how many were deployed; run it again.
+- If someone deployed in the meantime, nothing changes and the command says so. If the answer is lost, run it again: the same files give the same version.
+- A function that does not start is refused with its error, and the active version stays.
+- A secret is never an argument. `--env-file` sets several at once. Going back to an earlier version keeps the secrets of today.
+- The key opens the whole project: on CI, keep it in a protected secret. `BASEVEO_URL` must start with `https://`, except on this machine.
 
 ## Seed file and dump
 
@@ -184,12 +232,12 @@ The script downloads the latest release, checks it against `SHA256SUMS` and puts
 
 `start` uses the `ghcr.io/baseveo/baseveo-<service>` images, at the CLI's version (`latest` for a development CLI). They are public: no registry login is needed.
 
-To run the services from a source folder instead of the published images, `--source` builds them from a folder that contains the `baseveo-gateway`, `baseveo-auth`, `baseveo-rest`, `baseveo-realtime`, `baseveo-storage`, `baseveo-meta` and `baseveo-studio` repos, at the tag of the CLI's version (a CLI and services of different versions may not start together):
+To run the services from a source folder instead of the published images, `--source` builds them from a folder that contains the `baseveo-gateway`, `baseveo-auth`, `baseveo-rest`, `baseveo-realtime`, `baseveo-storage`, `baseveo-meta` and `baseveo-studio` repos, and `baseveo-infra` for a project with edge functions, at the tag of the CLI's version (a CLI and services of different versions may not start together):
 
 ```bash
 version=v0.11.0   # the version of your CLI
 mkdir -p ~/code/baseveo && cd ~/code/baseveo
-for name in gateway auth rest realtime storage meta studio; do
+for name in gateway auth rest realtime storage meta studio infra; do
   git clone --branch "$version" https://github.com/Baseveo/baseveo-$name.git
 done
 cd ~/my-app
@@ -218,7 +266,7 @@ docker stop baseveo-cli-test-db
 
 Set `BASEVEO_CLI_TEST_DUMP=1` for the additional Compose tests in `make test-integration`: a dump replayed with `db reset`, and `db push --remote`. Each creates a separate random project, starts only PostgreSQL 18 and removes the test volumes. CI enables it.
 
-Set `BASEVEO_CLI_TEST_SOURCE` to a folder that holds `baseveo-infra` and the service repositories to test the [profiles](#profiles) too: the same services and checks as in `baseveo-infra`, changes of profile with their data, a slow service and a broken one. The images are built from that folder. The `profiles` CI job runs these tests with the `main` branch of each repository:
+Set `BASEVEO_CLI_TEST_SOURCE` to a folder that holds `baseveo-infra` and the service repositories to test the [profiles](#profiles) too: the same services and checks as in `baseveo-infra`, changes of profile with their data, a slow service and a broken one, and [edge functions](#edge-functions), on a machine that can isolate them. The images are built from that folder. The `profiles` CI job runs these tests with the `main` branch of each repository:
 
 ```bash
 BASEVEO_CLI_TEST_SOURCE=~/code/baseveo go test -count=1 -tags integration -run 'Profile|SlowService' ./internal/command

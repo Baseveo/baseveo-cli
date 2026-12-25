@@ -28,6 +28,10 @@ services:
       REALTIME_DB_PASSWORD: ${REALTIME_DB_PASSWORD:?missing in baseveo/.env}
       AUTHENTICATOR_DB_PASSWORD: ${AUTHENTICATOR_DB_PASSWORD:?missing in baseveo/.env}
       PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?missing in baseveo/.env}
+{{- if .Functions}}
+      # Lets the service of edge functions log in.
+      FUNCTIONS_DB_PASSWORD: ${FUNCTIONS_DB_PASSWORD:?missing in baseveo/.env}
+{{- end}}
     # Logical replication feeds the realtime service.
     command: ["postgres", "-c", "wal_level=logical"]
     # Published on the loopback only, for baseveo db push and gen types.
@@ -77,6 +81,11 @@ services:
 {{- end}}
 {{- if .Runs "meta"}}
       META_SERVICE_SECRET: ${META_SERVICE_SECRET:?missing in baseveo/.env}
+{{- end}}
+{{- if .Functions}}
+      # Turns /functions/v1 on.
+      FUNCTIONS_SERVICE_SECRET: ${FUNCTIONS_SERVICE_SECRET:?missing in baseveo/.env}
+      CORS_ALLOWED_HEADERS: ${CORS_ALLOWED_HEADERS:-}
 {{- end}}
     ports:
       - "127.0.0.1:{{.APIPort}}:8000"
@@ -234,6 +243,49 @@ services:
       - "127.0.0.1:{{.StudioPort}}:8080"
     depends_on:
       - gateway
+{{- end}}
+{{- if .Functions}}
+
+  # Edge functions, for a project that has some in baseveo/functions. The rights are those of
+  # baseveo-infra/compose/docker-compose.functions.yml: this service runs no function on a machine
+  # that cannot isolate one.
+  functions:
+{{.FunctionsImage}}
+    # Calls under way end first; a shorter time than on a server.
+    stop_grace_period: 15s
+    healthcheck:
+      <<: *readiness
+      test: ["CMD", "/functions", "healthcheck"]
+    environment:
+      PORT: "8006"
+      # Requests without it are refused, whatever identity headers they carry.
+      GATEWAY_SECRET: ${FUNCTIONS_SERVICE_SECRET:?missing in baseveo/.env}
+      # Owns the schema baseveo_functions only. Functions never get this address.
+      DATABASE_URL: postgres://baseveo_functions:${FUNCTIONS_DB_PASSWORD}@postgres:5432/baseveo?sslmode=disable
+      GATEWAY_ADDRESS: gateway:8000
+      ANON_KEY: ${ANON_KEY:?missing in baseveo/.env}
+      FUNCTIONS_ENCRYPTION_KEYS: local:${FUNCTIONS_ENCRYPTION_KEY:?missing in baseveo/.env}
+      FUNCTIONS_ALLOWED_HOSTS: ${FUNCTIONS_ALLOWED_HOSTS:-}
+      FUNCTIONS_PROCESSES: ${FUNCTIONS_PROCESSES:-4}
+    cap_drop: [ALL]
+    # Only to hand the container's cgroup to a user who is not root.
+    cap_add: [CHOWN, SETGID, SETUID]
+    security_opt:
+      - no-new-privileges
+      # Written next to this file by baseveo start.
+      - seccomp=./functions-seccomp.json
+      - writable-cgroups=true
+      - apparmor={{.AppArmor}}
+    cgroup: private
+    read_only: true
+    tmpfs:
+      - /run/calls:size=256m,mode=0700,uid=65532,gid=65532
+      - /tmp:size=16m,mode=1777
+    mem_limit: 2g
+    pids_limit: 4096
+    depends_on:
+      postgres:
+        condition: service_healthy
 {{- end}}
 
 volumes:
