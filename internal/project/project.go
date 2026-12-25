@@ -185,6 +185,9 @@ type Secrets struct {
 	MetaServiceSecret     string
 	// MFAEncryptionKey encrypts the TOTP secrets of second factors; only auth gets it.
 	MFAEncryptionKey string
+	// SSRApplicationKey names a server-rendered application to the gateway, which then opens
+	// sessions kept in a cookie for it. For the application's server only.
+	SSRApplicationKey string
 }
 
 // secretKind says how a secret is drawn.
@@ -233,6 +236,7 @@ var secretSpecs = []secretSpec{
 	{name: "STORAGE_SERVICE_SECRET", kind: key, addedLater: true},
 	{name: "META_SERVICE_SECRET", kind: key, addedLater: true},
 	{name: "MFA_ENCRYPTION_KEY", kind: encryptionKey, addedLater: true},
+	{name: "SSR_APPLICATION_KEY", kind: key, addedLater: true},
 }
 
 func (secrets *Secrets) byName() map[string]*string {
@@ -253,6 +257,7 @@ func (secrets *Secrets) byName() map[string]*string {
 		"STORAGE_SERVICE_SECRET":    &secrets.StorageServiceSecret,
 		"META_SERVICE_SECRET":       &secrets.MetaServiceSecret,
 		"MFA_ENCRYPTION_KEY":        &secrets.MFAEncryptionKey,
+		"SSR_APPLICATION_KEY":       &secrets.SSRApplicationKey,
 	}
 }
 

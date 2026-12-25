@@ -227,6 +227,20 @@ func TestOnlyAuthGetsTheMFAKeys(t *testing.T) {
 	}
 }
 
+func TestOnlyTheGatewayGetsTheApplicationKeys(t *testing.T) {
+	parsed := render(t, stack.Images{Tag: "latest"})
+
+	for name, service := range parsed.Services {
+		for variable, value := range service.Environment {
+			if name != "gateway" {
+				assert.NotContains(t, value, "SSR_APPLICATION_KEY", "%s %s", name, variable)
+			}
+		}
+	}
+	assert.Equal(t, "local:${SSR_APPLICATION_KEY:?missing in baseveo/.env}${SSR_APPLICATION_KEYS:+,$SSR_APPLICATION_KEYS}",
+		parsed.Services["gateway"].Environment["SSR_APPLICATION_KEYS"])
+}
+
 func TestAnonymousSignInIsOffUnlessTheProjectTurnsItOn(t *testing.T) {
 	config := project.NewConfig("notes")
 	off, err := stack.ComposeFile(config, stack.Images{Tag: "latest"}, stack.ProfileFull)

@@ -250,6 +250,7 @@ func (cli *cli) printConnection(config project.Config, secrets project.Secrets, 
 	rows = append(rows,
 		[2]string{"anon key", secrets.AnonKey},
 		[2]string{"service_role key", secrets.ServiceRoleKey + "  (servers only: it bypasses row level security)"},
+		[2]string{"application key", secrets.SSRApplicationKey + "  (servers only: for server-rendered applications, with @baseveo/ssr)"},
 	)
 	for _, row := range rows {
 		if _, err := fmt.Fprintf(writer, "  %s:\t%s\n", row[0], row[1]); err != nil {
