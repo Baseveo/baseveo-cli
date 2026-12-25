@@ -24,6 +24,7 @@ Baseveo's Go CLI (`baseveo`). Commands and usage in `README.md`.
 - `internal/migration`: migration names, pending migrations, applying them with `baseveo-go/migrate` (`baseveo_migrations` schema).
 - `internal/licenses`: license texts of the standard library and of `vendor/`, printed by `baseveo licenses`; a test fails when `modules.txt` no longer matches `vendor/`.
 - `internal/functions`: the project's edge functions: reading `baseveo/functions` (`source.go`), the files of `functions new` (`template.go`), the bundle made with the Deno of the service's image (`bundle.go`) and the administration routes (`client.go`). The commands are in `internal/command/functions.go` and `functions_logs.go`.
+- `action.yml`, `action/`: the GitHub Action, two scripts around the CLI of a release; `bash action/test.sh` tests them, and the job `profiles` of `check.yml` runs the action itself. It installs the CLI version of the tag it is used by.
 - `internal/typegen`: reading the catalog and rendering zod schemas, tables and views (`typegen.go`) and callable functions (`functions.go`, same exclusions as `baseveo-rest`).
 
 ## Rules not to break
@@ -37,7 +38,7 @@ Baseveo's Go CLI (`baseveo`). Commands and usage in `README.md`.
 - `db push` never runs `roles.sql` (`EnsureRoles`): the server's services install the roles and the `baseveo.*` helpers. `db push --remote` calls `migration.CheckTarget` before anything else, and no flag skips it.
 - Keep the dump schema policy in `internal/stack/dump.go` (`ApplicationSchemas`). Always exclude the service, migration, Studio, extension and PostgreSQL schemas listed there, even for explicit selections. Never call pg_dump with an empty selection.
 - Edge functions belong to no profile: `start` runs their service when `baseveo/functions` has a function, after `PrepareFunctions` checked the machine. It never runs them with less isolation than on a server.
-- `BASEVEO_SERVICE_ROLE_KEY` and the value of a secret are never an argument, and no error holds them. What a function wrote goes through `functions.Printable` before the terminal.
+- `BASEVEO_SERVICE_ROLE_KEY`, `BASEVEO_FUNCTIONS_DEPLOY_KEY` and the value of a secret are never an argument, and no error holds them. What a function wrote goes through `functions.Printable` before the terminal.
 - No cloud command as long as the cloud API does not exist: no faking.
 
 ## Conventions

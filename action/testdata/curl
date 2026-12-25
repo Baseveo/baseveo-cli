@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Stands for curl in the tests of the action: the release v1.2.3 is the folder $RELEASE.
+set -euo pipefail
+while (($#)); do
+  case "$1" in --output) output=$2; shift ;; https://*) url=$1 ;; esac
+  shift
+done
+[[ "$url" == "https://github.com/Baseveo/baseveo-cli/releases/download/v1.2.3/"* ]] || exit 22
+cp "$RELEASE/${url##*/}" "$output"

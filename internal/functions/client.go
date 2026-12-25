@@ -18,7 +18,7 @@ import (
 type Client struct {
 	// URL is the address of the gateway.
 	URL string
-	// Key is the service_role key. No error holds it.
+	// Key is the service_role key, or a deploy key. No error holds it.
 	Key  string
 	HTTP *http.Client
 }

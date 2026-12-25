@@ -96,6 +96,8 @@ type localStack struct {
 	config  project.Config
 	secrets project.Secrets
 	docker  stack.ExecDocker
+	// variables are the environment variables of the commands.
+	variables map[string]string
 }
 
 func newLocalStack(t *testing.T) *localStack {
@@ -156,7 +158,7 @@ func (local *localStack) run(arguments ...string) (string, error) {
 		Docker:           local.docker,
 		Now:              time.Now,
 		Random:           rand.Reader,
-		Getenv:           func(string) string { return "" },
+		Getenv:           func(name string) string { return local.variables[name] },
 		WorkingDirectory: local.root,
 	}, arguments)
 	return output.String(), err

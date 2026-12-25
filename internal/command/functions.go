@@ -26,12 +26,14 @@ import (
 const (
 	serverURLVariable = "BASEVEO_URL"
 	serverKeyVariable = "BASEVEO_SERVICE_ROLE_KEY"
+	// deployKeyVariable is the key of a CI, which can only list, deploy and go back.
+	deployKeyVariable = "BASEVEO_FUNCTIONS_DEPLOY_KEY"
 )
 
 var (
-	errNoServer = errors.New(serverURLVariable + " and " + serverKeyVariable + " are not set: export the API address of the server, " +
-		"for example https://api.example.com, and its service_role key")
-	errServerNotEncrypted = errors.New(serverURLVariable + " must start with https://: the service_role key would travel in clear")
+	errNoServer = errors.New(serverURLVariable + " and a key are not set: export the API address of the server, for example https://api.example.com, " +
+		"and in " + serverKeyVariable + " its service_role key, or in " + deployKeyVariable + " a key that only deploys functions")
+	errServerNotEncrypted = errors.New(serverURLVariable + " must start with https://: the key would travel in clear")
 	errInvalidServerURL   = errors.New(serverURLVariable + " is not a valid address: write it as https://api.example.com")
 	// ErrNoLocalFunctions reports a local stack started before the project had functions.
 	ErrNoLocalFunctions = errors.New("the local stack does not run edge functions yet: run baseveo start again")
@@ -47,10 +49,10 @@ type target struct {
 func (cli *cli) functionsCommand() *cobra.Command {
 	parent := &cobra.Command{Use: "functions", Aliases: []string{"function"}, Short: "Write, run and deploy the project's edge functions"}
 	var remote bool
-	parent.PersistentFlags().BoolVar(&remote, "remote", false, "act on the server named by "+serverURLVariable+" and "+serverKeyVariable+" instead of the local stack")
+	parent.PersistentFlags().BoolVar(&remote, "remote", false, "act on the server that "+serverURLVariable+" names, with the key in "+serverKeyVariable+" or "+deployKeyVariable+", instead of the local stack")
 	open := func(ctx context.Context) (target, error) { return cli.openTarget(ctx, remote) }
 	parent.AddCommand(
-		cli.functionsNewCommand(), cli.functionsServeCommand(&remote), cli.functionsDeployCommand(open), cli.functionsListCommand(open),
+		cli.functionsNewCommand(), cli.functionsServeCommand(&remote), cli.functionsCheckCommand(), cli.functionsDeployCommand(open), cli.functionsListCommand(open),
 		cli.functionsVersionsCommand(open), cli.functionsRollbackCommand(open), cli.functionsSecretsCommand(open), cli.functionsLogsCommand(open),
 		cli.functionsDownloadCommand(open), cli.functionsEnableCommand(open, true), cli.functionsEnableCommand(open, false), cli.functionsDeleteCommand(open),
 	)
@@ -60,12 +62,12 @@ func (cli *cli) functionsCommand() *cobra.Command {
 // openTarget finds the stack to act on. For a server it reads no local secret, which a CI checkout
 // does not have.
 func (cli *cli) openTarget(ctx context.Context, remote bool) (target, error) {
-	bundler := functions.Bundler{Docker: cli.environment.Docker, Image: stack.FunctionsImage(stack.Images{Tag: stack.TagFor(cli.environment.Version)})}
+	bundler := cli.releaseBundler()
 	if remote {
 		client, err := cli.serverClient()
-		bundler.Frozen = true
 		return target{client: client, bundler: bundler, remote: true}, err
 	}
+	bundler.Frozen = false
 	config, secrets, local, err := cli.load()
 	if err != nil {
 		return target{}, err
@@ -100,8 +102,16 @@ func (cli *cli) openTarget(ctx context.Context, remote bool) (target, error) {
 	return target{client: functions.NewClient(project.LocalAPIURL(config), secrets.ServiceRoleKey), bundler: bundler}, nil
 }
 
+// releaseBundler bundles for a server: with the Deno of this version, and only pinned packages.
+func (cli *cli) releaseBundler() functions.Bundler {
+	return functions.Bundler{Docker: cli.environment.Docker, Image: stack.FunctionsImage(stack.Images{Tag: stack.TagFor(cli.environment.Version)}), Frozen: true}
+}
+
 func (cli *cli) serverClient() (functions.Client, error) {
 	address, key := cli.environment.Getenv(serverURLVariable), cli.environment.Getenv(serverKeyVariable)
+	if key == "" {
+		key = cli.environment.Getenv(deployKeyVariable)
+	}
 	if address == "" || key == "" {
 		return functions.Client{}, errNoServer
 	}
@@ -145,13 +155,36 @@ func (cli *cli) functionsNewCommand() *cobra.Command {
 	return command
 }
 
+func (cli *cli) functionsCheckCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "check [name...]",
+		Short: "Check that the named functions, or all of them, are ready to deploy, without a server or a key",
+		RunE: func(command *cobra.Command, names []string) error {
+			names, err := cli.selectFunctions(names)
+			if err != nil {
+				return err
+			}
+			bundler := cli.releaseBundler()
+			var problems []error
+			for _, name := range names {
+				if err := bundler.Check(command.Context(), cli.root, name); err != nil {
+					problems = append(problems, err)
+					continue
+				}
+				cli.printf("%s is ready to deploy\n", name)
+			}
+			return errors.Join(problems...)
+		},
+	}
+}
+
 func (cli *cli) functionsDeployCommand(open func(context.Context) (target, error)) *cobra.Command {
 	var confirmed bool
 	command := &cobra.Command{
 		Use:   "deploy [name...]",
 		Short: "Deploy the named functions, or all of them, to the local stack or with --remote to a server",
 		RunE: func(command *cobra.Command, names []string) error {
-			ctx := command.Context()
+			ctx, all := command.Context(), len(names) == 0
 			names, err := cli.selectFunctions(names)
 			if err != nil {
 				return err
@@ -175,7 +208,10 @@ func (cli *cli) functionsDeployCommand(open func(context.Context) (target, error
 				}
 				return nil
 			}
-			return cli.deployRemote(ctx, target, names, uploads, confirmed)
+			if err := cli.deployRemote(ctx, target, names, uploads, confirmed); err != nil || !all {
+				return err
+			}
+			return cli.reportAbsent(ctx, target, names)
 		},
 	}
 	command.Flags().BoolVar(&confirmed, "yes", false, "with --remote, do not ask for confirmation")
@@ -284,6 +320,21 @@ func (cli *cli) deployRemote(ctx context.Context, target target, names []string,
 			continue
 		}
 		cli.printf("%s is now version %d\n", name, version)
+	}
+	return nil
+}
+
+// reportAbsent names the functions of the server that the project does not have. A deployment
+// deletes none: it could be the only copy of one written in Studio.
+func (cli *cli) reportAbsent(ctx context.Context, target target, names []string) error {
+	deployed, err := target.client.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, function := range deployed {
+		if function.ActiveVersion != nil && !slices.Contains(names, function.Name) {
+			cli.printf("%s is on the server but not in %s: it stays there until baseveo functions delete %s --remote\n", function.Name, functions.Folder, function.Name)
+		}
 	}
 	return nil
 }
