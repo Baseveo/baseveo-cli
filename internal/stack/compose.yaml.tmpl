@@ -85,6 +85,8 @@ services:
 {{- if .Functions}}
       # Turns /functions/v1 on.
       FUNCTIONS_SERVICE_SECRET: ${FUNCTIONS_SERVICE_SECRET:?missing in baseveo/.env}
+      # Optional, as "name:key": keys that only deploy functions, to try the deployment of a CI.
+      FUNCTIONS_DEPLOY_KEYS: ${FUNCTIONS_DEPLOY_KEYS:-}
       CORS_ALLOWED_HEADERS: ${CORS_ALLOWED_HEADERS:-}
 {{- end}}
     ports:

@@ -62,7 +62,7 @@ Optional lines of `baseveo/.env`, which the local stack passes on:
 | `baseveo db reset [--yes] [--profile name] [--source folder]` | Deletes rows, users and files, restarts the stack, with the profile of the last `start` by default, and applies all migrations, then `baseveo/seed.sql` |
 | `baseveo db dump [--data-only] [--schema name] [--file path]` | Writes the schema of the project's tables, or their rows as `INSERT` statements, as SQL |
 | `baseveo gen types [-o file]` | Writes a zod schema and a type per table and view of the exposed schema |
-| `baseveo functions new\|serve\|deploy\|list\|versions\|rollback\|secrets\|logs\|enable\|disable\|download\|delete` | Writes, runs and deploys [edge functions](#edge-functions), on the local stack or with `--remote` on a server |
+| `baseveo functions new\|serve\|check\|deploy\|list\|versions\|rollback\|secrets\|logs\|enable\|disable\|download\|delete` | Writes, runs and deploys [edge functions](#edge-functions), on the local stack or with `--remote` on a server |
 | `baseveo doctor` | Checks that this machine can isolate edge functions |
 | `baseveo licenses` | Prints the licenses of the software the CLI contains |
 
@@ -160,7 +160,64 @@ baseveo functions rollback hello --remote
 - If someone deployed in the meantime, nothing changes and the command says so. If the answer is lost, run it again: the same files give the same version.
 - A function that does not start is refused with its error, and the active version stays.
 - A secret is never an argument. `--env-file` sets several at once. Going back to an earlier version keeps the secrets of today.
-- The key opens the whole project: on CI, keep it in a protected secret. `BASEVEO_URL` must start with `https://`, except on this machine.
+- The `service_role` key opens the whole project: a CI does not need it, see below. `BASEVEO_URL` must start with `https://`, except on this machine.
+- When you deploy every function, the command names those of the server that the project does not have. It deletes none.
+
+### Deploy from Git
+
+A CI deploys with a key of `FUNCTIONS_DEPLOY_KEYS`, a setting of the server's gateway. This key lists, deploys and goes back, and opens nothing else. The CLI reads it from `BASEVEO_FUNCTIONS_DEPLOY_KEY`.
+
+`baseveo functions check` needs no server and no key: it reads each `function.json` with the rules of the service, and bundles the code with the packages that `deno.lock` pins. It does not run the functions. The server does so when it deploys, and refuses one that does not start.
+
+This repository is also a GitHub Action, for Linux runners. This workflow checks pull requests, and deploys what reaches `main`:
+
+```yaml
+name: functions
+on:
+  pull_request:
+    paths: ["baseveo/functions/**"]
+  push:
+    branches: [main]
+    paths: ["baseveo/functions/**"]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: Baseveo/baseveo-cli@v0.14.0
+  deploy:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: production
+    # One deployment at a time.
+    concurrency: functions-production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: Baseveo/baseveo-cli@v0.14.0
+        with:
+          command: deploy
+          url: ${{ vars.BASEVEO_URL }}
+          deploy-key: ${{ secrets.BASEVEO_FUNCTIONS_DEPLOY_KEY }}
+```
+
+| Input | Default | |
+| --- | --- | --- |
+| `command` | `check` | `check`, or `deploy`, which checks every function before it changes one |
+| `functions` | all | names, separated by spaces |
+| `directory` | `.` | the folder that contains `baseveo/` |
+| `url`, `deploy-key` | none | needed to deploy |
+| `version` | the tag of the action | version of the CLI, needed when you pin the action to a commit |
+
+The action downloads the CLI of its version, checks it against the release's `SHA256SUMS` and leaves `baseveo` on the `PATH` of the next steps. Use the version of your server.
+
+Any other CI runs the same two commands, with Docker: `baseveo functions check`, and `baseveo functions deploy --remote --yes`.
 
 ## Seed file and dump
 

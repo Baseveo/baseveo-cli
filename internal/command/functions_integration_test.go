@@ -4,6 +4,7 @@ package command_test
 
 import (
 	"crypto/rand"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,6 +28,14 @@ func (local *localStack) write(file, content string) {
 	require.NoError(local.t, os.WriteFile(path, []byte(content), 0o600))
 }
 
+func (local *localStack) addSetting(line string) {
+	local.t.Helper()
+	file, err := os.OpenFile(filepath.Join(local.root, project.SecretsFile), os.O_APPEND|os.O_WRONLY, 0o600)
+	require.NoError(local.t, err)
+	_, err = file.WriteString("\n" + line + "\n")
+	require.NoError(local.t, errors.Join(err, file.Close()))
+}
+
 func (local *localStack) must(arguments ...string) string {
 	local.t.Helper()
 	output, err := local.run(arguments...)
@@ -47,6 +56,8 @@ func TestFunctionsFromTheFirstFileToTheRollbackProfile(t *testing.T) {
 	seccomp, err := os.ReadFile(filepath.Join(local.source, "baseveo-infra", "services", "functions", "docker", "seccomp.json")) //nolint:gosec // the tester's own checkout
 	require.NoError(t, err)
 
+	const deployKey = "a-deploy-key-for-this-test-only-0123456789"
+	local.addSetting("FUNCTIONS_DEPLOY_KEYS=ci:" + deployKey)
 	local.must("functions", "new", "hello", "--access", "key")
 	local.must("functions", "new", "hook", "--access", "public")
 	_, err = local.run("functions", "deploy")
@@ -98,6 +109,22 @@ func TestFunctionsFromTheFirstFileToTheRollbackProfile(t *testing.T) {
 	assert.Equal(t, "OK reset", call("hello"))
 	require.Eventually(t, func() bool { return strings.Contains(local.must("functions", "logs", "hello"), "from the seed") }, 10*time.Second, 200*time.Millisecond)
 	assert.NotContains(t, local.must("functions", "versions", "hello"), "\n2 ")
+
+	// As a CI does: the address of the server and a key that only deploys.
+	local.variables = map[string]string{"BASEVEO_URL": project.LocalAPIURL(local.config), "BASEVEO_FUNCTIONS_DEPLOY_KEY": deployKey}
+	local.write("hello/index.ts", "export default () => new Response('from git')")
+	deployed := local.must("functions", "deploy", "--remote", "--yes", "hello")
+	assert.NotContains(t, deployed, "on the server but not in")
+	assert.Equal(t, "OK from git", call("hello"))
+	require.NoError(t, os.RemoveAll(filepath.Join(local.root, functions.Folder, "hook")))
+	deployed = local.must("functions", "deploy", "--remote", "--yes")
+	assert.Contains(t, deployed, "hello has not changed")
+	assert.Contains(t, deployed, "hook is on the server but not in baseveo/functions")
+	local.must("functions", "rollback", "hello", "--remote")
+	_, err = local.run("functions", "secrets", "list", "hello", "--remote")
+	require.ErrorContains(t, err, "service_role")
+	local.variables = nil
+	local.write("hello/index.ts", "export default () => new Response('from git')")
 
 	// Without the service, the rest of the stack runs.
 	local.must("start", "--without-functions", "--profile", "api", "--source", local.source)

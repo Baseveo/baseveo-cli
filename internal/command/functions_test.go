@@ -27,11 +27,12 @@ func TestParseSecrets(t *testing.T) {
 
 func TestTheServerNeedsAnEncryptedAddressAndAKey(t *testing.T) {
 	tests := []struct {
-		name, address, key string
-		want               error
+		name, address, key, deployKey string
+		want                          error
 	}{
 		{name: "https", address: "https://api.example.com", key: "k"},
 		{name: "a tunnel", address: "http://127.0.0.1:8000", key: "k"},
+		{name: "a deploy key", address: "https://api.example.com", deployKey: "d"},
 		{name: "no key", address: "https://api.example.com", want: errNoServer},
 		{name: "no address", key: "k", want: errNoServer},
 		{name: "in clear", address: "http://api.example.com", key: "k", want: errServerNotEncrypted},
@@ -41,7 +42,7 @@ func TestTheServerNeedsAnEncryptedAddressAndAKey(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			cli := &cli{environment: Environment{Getenv: func(name string) string {
-				return map[string]string{serverURLVariable: test.address, serverKeyVariable: test.key}[name]
+				return map[string]string{serverURLVariable: test.address, serverKeyVariable: test.key, deployKeyVariable: test.deployKey}[name]
 			}}}
 
 			client, err := cli.serverClient()
@@ -52,6 +53,7 @@ func TestTheServerNeedsAnEncryptedAddressAndAKey(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, test.address, client.URL)
+			assert.Equal(t, test.key+test.deployKey, client.Key)
 		})
 	}
 }

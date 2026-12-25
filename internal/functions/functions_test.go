@@ -6,6 +6,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -146,4 +149,50 @@ func TestARedirectIsNotFollowed(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Equal(t, 1, calls)
+}
+
+type recordingDocker struct {
+	calls  [][]string
+	refuse string
+}
+
+func (docker *recordingDocker) Run(context.Context, ...string) error { return nil }
+
+func (docker *recordingDocker) Capture(_ context.Context, arguments ...string) ([]byte, error) {
+	docker.calls = append(docker.calls, arguments)
+	if docker.refuse != "" && slices.Contains(arguments, docker.refuse) {
+		return nil, errors.New("refused")
+	}
+	return []byte("bundle"), nil
+}
+
+func TestCheckReadsTheSettingsThenTheCodeWithPinnedPackages(t *testing.T) {
+	root := t.TempDir()
+	for file, content := range map[string]string{
+		"with/index.ts": "export default () => new Response()", "with/function.json": `{"access":"key"}`, "without/index.ts": "export default () => new Response()",
+	} {
+		path := filepath.Join(root, filepath.FromSlash(Folder), filepath.FromSlash(file))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	}
+	check := func(name, refuse string) ([][]string, error) {
+		docker := &recordingDocker{refuse: refuse}
+		err := Bundler{Docker: docker, Image: "image", Frozen: true}.Check(context.Background(), root, name)
+		return docker.calls, err
+	}
+
+	calls, err := check("with", "")
+	require.NoError(t, err)
+	require.Len(t, calls, 2)
+	assert.Equal(t, []string{"--network", "none", "image", "check-settings", "with/function.json"}, calls[0][len(calls[0])-5:])
+	assert.Subset(t, calls[1], []string{"bundle", "--frozen", "with/index.ts"})
+
+	calls, err = check("without", "")
+	require.NoError(t, err)
+	assert.Len(t, calls, 1, "the service completes missing settings")
+
+	_, err = check("with", "check-settings")
+	require.ErrorContains(t, err, "with/function.json")
+	_, err = check("with", "bundle")
+	require.ErrorContains(t, err, "bundle with")
 }

@@ -94,6 +94,39 @@ jobs:
         run: sudo apparmor_parser --replace internal/stack/functions-apparmor.profile
       - name: Test the profiles and edge functions
         run: BASEVEO_CLI_TEST_SOURCE="$RUNNER_TEMP/sources" go test -race -count=1 -tags integration -run 'Profile|SlowService' ./internal/command
+      # The action itself, with the CLI of this commit in place of a release, and the functions image
+      # of the same sources.
+      - name: Prepare a release and a project for the action
+        run: |
+          set -euo pipefail
+          bash action/test.sh
+          make release VERSION=v1.2.3 PLATFORMS=linux/amd64
+          docker build --quiet --tag ghcr.io/baseveo/baseveo-functions:v1.2.3 "$RUNNER_TEMP/sources/baseveo-infra/services/functions"
+          cli=$PWD/dist/v1.2.3/baseveo_v1.2.3_linux_amd64
+          mkdir -p "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/app"
+          "$cli" init --project-id action
+          "$cli" functions new hello
+          mkdir baseveo/functions/_shared
+          echo "export const text: string = 'shared'" > baseveo/functions/_shared/text.ts
+          printf "import { text } from '../_shared/text.ts'\nexport default () => new Response(text)\n" > baseveo/functions/hello/index.ts
+          echo "RELEASE=$GITHUB_WORKSPACE/dist/v1.2.3" >> "$GITHUB_ENV"
+          echo "$GITHUB_WORKSPACE/action/testdata" >> "$GITHUB_PATH"
+      - name: Check a good project with the action
+        uses: ./
+        with:
+          version: v1.2.3
+          directory: ${{ runner.temp }}/app
+      - run: echo '{"acces":"public"}' > "$RUNNER_TEMP/app/baseveo/functions/hello/function.json"
+      - name: Check a wrong project with the action
+        id: wrong
+        continue-on-error: true
+        uses: ./
+        with:
+          version: v1.2.3
+          directory: ${{ runner.temp }}/app
+      - run: test "$OUTCOME" = failure
+        env:
+          OUTCOME: ${{ steps.wrong.outcome }}
 
   # Builds the npm packages as release.yml does; the next job installs them on each system.
   npm:

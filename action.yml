@@ -1,0 +1,40 @@
+# The GitHub Action that checks and deploys a project's edge functions. README, "Deploy from Git".
+name: Baseveo functions
+description: Check the edge functions of a Baseveo project, or deploy them to its server
+inputs:
+  command:
+    description: "check: read and bundle them, without a server or a key. deploy: check them all, then deploy"
+    default: check
+  functions:
+    description: Names of the functions, separated by spaces; all of them by default
+    default: ""
+  directory:
+    description: Folder that contains baseveo/
+    default: .
+  url:
+    description: Address of the server's API, such as https://api.example.com. Needed to deploy
+    default: ""
+  deploy-key:
+    description: A key of FUNCTIONS_DEPLOY_KEYS on the server, from a secret. Needed to deploy
+    default: ""
+  version:
+    description: Version of the CLI, such as v0.14.0. Needed when the action is not used by its version tag
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Install the CLI
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version || github.action_ref }}
+      run: '"$GITHUB_ACTION_PATH/action/install.sh"'
+    # Inputs come through the environment, never pasted into a script. Only this step gets the key.
+    - name: Check or deploy the functions
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      env:
+        COMMAND: ${{ inputs.command }}
+        FUNCTIONS: ${{ inputs.functions }}
+        BASEVEO_URL: ${{ inputs.url }}
+        BASEVEO_FUNCTIONS_DEPLOY_KEY: ${{ inputs.deploy-key }}
+      run: '"$GITHUB_ACTION_PATH/action/run.sh"'
