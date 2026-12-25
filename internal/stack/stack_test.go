@@ -377,6 +377,17 @@ func TestStatusReadsComposeOutput(t *testing.T) {
 	}, states)
 }
 
+func TestAnImageThatWasBuiltAgainIsFoundByItsName(t *testing.T) {
+	docker := &recordingDocker{output: []byte("baseveo-notes-functions\n")}
+	local := stack.New("/app", project.NewConfig("notes"), docker)
+
+	image, err := local.ImageOf(context.Background(), stack.ServiceState{ID: "7ec11e9c", Image: "sha256:2bb1e31d"})
+
+	require.NoError(t, err)
+	assert.Equal(t, "baseveo-notes-functions", image)
+	assert.Equal(t, [][]string{{"inspect", "--format", "{{.Config.Image}}", "7ec11e9c"}}, docker.commands)
+}
+
 func TestStatusReportsDockerFailures(t *testing.T) {
 	docker := &recordingDocker{err: errors.New("docker is not running")}
 	local := stack.New("/app", project.NewConfig("notes"), docker)

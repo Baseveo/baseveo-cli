@@ -230,6 +230,7 @@ func (stack *Stack) Down(ctx context.Context, deleteData bool) error {
 
 // ServiceState is the state of one container of the stack.
 type ServiceState struct {
+	ID      string `json:"ID"`
 	Service string `json:"Service"`
 	State   string `json:"State"`
 	Health  string `json:"Health"`
@@ -243,6 +244,16 @@ func (stack *Stack) Status(ctx context.Context) ([]ServiceState, error) {
 		return nil, err
 	}
 	return ParseStatus(output)
+}
+
+// ImageOf names the image of a running service. After a new build that changed nothing, compose keeps
+// the container and lists the identifier of an image that is gone: the name still works.
+func (stack *Stack) ImageOf(ctx context.Context, state ServiceState) (string, error) {
+	if !strings.HasPrefix(state.Image, "sha256:") {
+		return state.Image, nil
+	}
+	name, err := stack.docker.Capture(ctx, "inspect", "--format", "{{.Config.Image}}", state.ID)
+	return strings.TrimSpace(string(name)), err
 }
 
 // ParseStatus reads docker compose ps --format json, which writes one JSON object per line.

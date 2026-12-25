@@ -144,7 +144,7 @@ The local stack isolates functions exactly as a server does, and refuses to run 
 
 `db reset` deploys every function of the project again, before the seed file.
 
-### On a server
+### Deploy edge functions to a server
 
 ```bash
 export BASEVEO_URL=https://api.example.com
