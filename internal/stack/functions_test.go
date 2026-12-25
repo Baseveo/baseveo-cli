@@ -54,7 +54,7 @@ func TestEdgeFunctionsAreBuiltFromInfraWithTheOtherSources(t *testing.T) {
 	var parsed composeFile
 	require.NoError(t, yaml.Unmarshal(rendered, &parsed))
 
-	assert.Equal(t, "/work/baseveo-infra/services/functions", parsed.Services["functions"].Build)
+	assert.Equal(t, "/work/baseveo-functions", parsed.Services["functions"].Build)
 }
 
 func TestProblemsNamesWhatTheMachineLacks(t *testing.T) {

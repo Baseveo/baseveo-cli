@@ -53,7 +53,7 @@ func TestFunctionsFromTheFirstFileToTheRollbackProfile(t *testing.T) {
 		status, body := local.call(http.MethodPost, "/functions/v1/"+name, key, "")
 		return http.StatusText(status) + " " + body
 	}
-	seccomp, err := os.ReadFile(filepath.Join(local.source, "baseveo-infra", "services", "functions", "docker", "seccomp.json")) //nolint:gosec // the tester's own checkout
+	seccomp, err := os.ReadFile(filepath.Join(local.source, "baseveo-functions", "docker", "seccomp.json")) //nolint:gosec // the tester's own checkout
 	require.NoError(t, err)
 
 	const deployKey = "a-deploy-key-for-this-test-only-0123456789"
@@ -66,7 +66,7 @@ func TestFunctionsFromTheFirstFileToTheRollbackProfile(t *testing.T) {
 	require.NoError(t, err)
 	written, err := os.ReadFile(filepath.Join(local.root, project.TemporaryFolder, "functions-seccomp.json")) //nolint:gosec // fixture under t.TempDir
 	require.NoError(t, err)
-	assert.Equal(t, string(seccomp), string(written), "functions-seccomp.json differs from baseveo-infra")
+	assert.Equal(t, string(seccomp), string(written), "functions-seccomp.json differs from baseveo-functions")
 
 	local.write("hook/.env", "WEBHOOK_SECRET=s3cret\n")
 	local.must("functions", "deploy")

@@ -88,11 +88,10 @@ func (values composeValues) Functions() bool { return values.functions != nil }
 // AppArmor is the AppArmor profile of the service of edge functions.
 func (values composeValues) AppArmor() string { return values.functions.AppArmor }
 
-// FunctionsImage writes the image or build line of the service of edge functions, whose sources are
-// in baseveo-infra until its own repository exists.
+// FunctionsImage writes the image or build line of the service of edge functions.
 func (values composeValues) FunctionsImage() string {
 	if values.images.SourceFolder != "" {
-		return "    build: " + quote(filepath.Join(values.images.SourceFolder, "baseveo-infra", "services", "functions"))
+		return "    build: " + quote(filepath.Join(values.images.SourceFolder, "baseveo-functions"))
 	}
 	return "    image: " + FunctionsImage(values.images)
 }
