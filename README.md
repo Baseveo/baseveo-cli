@@ -163,6 +163,19 @@ baseveo functions rollback hello --remote
 - The `service_role` key opens the whole project: a CI does not need it, see below. `BASEVEO_URL` must start with `https://`, except on this machine.
 - When you deploy every function, the command names those of the server that the project does not have. It deletes none.
 
+### Manage deployed functions
+
+These commands act on the local stack, or with `--remote` on a server:
+
+| Command | |
+| --- | --- |
+| `baseveo functions list` | the deployed functions, with their access, active version and state |
+| `baseveo functions versions <name>` | the kept versions, and which one is active; `rollback <name> --version <n>` goes back to one of them |
+| `baseveo functions logs [name]` | the last calls that wrote something or failed, and those in the background; `--failed` keeps the failures, `--limit` takes up to 200 calls (20 by default) and `--follow` goes on with the next ones |
+| `baseveo functions disable <name>` | refuses its calls with 404 and keeps the function; `enable <name>` accepts them again |
+| `baseveo functions download <name>` | writes the sources of the active version, or of `--version <n>`, in `baseveo/functions`. If a file there differs, nothing is written |
+| `baseveo functions delete <name>` | deletes the function with its versions, secrets and records, after a confirmation that `--yes` skips. Your files stay |
+
 ### Deploy from Git
 
 A CI deploys with a key of `FUNCTIONS_DEPLOY_KEYS`, a setting of the server's gateway. This key lists, deploys and goes back, and opens nothing else. The CLI reads it from `BASEVEO_FUNCTIONS_DEPLOY_KEY`.
